@@ -1,0 +1,69 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(".env", "../.env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_env: str = Field(default="development", alias="APP_ENV")
+    backend_url: str = Field(default="http://localhost:8000", alias="BACKEND_URL")
+    frontend_url: str = Field(default="http://localhost:5173", alias="FRONTEND_URL")
+    database_url: str = Field(
+        default="sqlite:///./jobpilot_dev.db",
+        alias="DATABASE_URL",
+    )
+
+    jwt_secret_key: str = Field(..., min_length=16, alias="JWT_SECRET_KEY")
+    jwt_algorithm: str = "HS256"
+    jwt_access_token_expire_minutes: int = Field(
+        default=20, ge=1, alias="JWT_ACCESS_TOKEN_EXPIRE_MINUTES"
+    )
+    jwt_refresh_token_expire_days: int = Field(
+        default=14, ge=1, alias="JWT_REFRESH_TOKEN_EXPIRE_DAYS"
+    )
+
+    openrouter_api_key: str = Field(default="", alias="OPENROUTER_API_KEY")
+    openrouter_base_url: str = Field(
+        default="https://openrouter.ai/api/v1", alias="OPENROUTER_BASE_URL"
+    )
+    openrouter_default_model: str = Field(
+        default="openai/gpt-4o-mini", alias="OPENROUTER_DEFAULT_MODEL"
+    )
+    openrouter_extraction_model: str = Field(default="", alias="OPENROUTER_EXTRACTION_MODEL")
+    openrouter_analysis_model: str = Field(default="", alias="OPENROUTER_ANALYSIS_MODEL")
+    openrouter_resume_model: str = Field(default="", alias="OPENROUTER_RESUME_MODEL")
+    openrouter_answer_model: str = Field(default="", alias="OPENROUTER_ANSWER_MODEL")
+    openrouter_mapping_model: str = Field(default="", alias="OPENROUTER_MAPPING_MODEL")
+
+    max_upload_size_mb: int = Field(default=10, ge=1, alias="MAX_UPLOAD_SIZE_MB")
+    file_storage_path: Path = Field(default=Path("./private_uploads"), alias="FILE_STORAGE_PATH")
+    log_level: str = Field(default="INFO", alias="LOG_LEVEL")
+
+    @field_validator("jwt_secret_key")
+    @classmethod
+    def reject_placeholder_secret_in_prod(cls, v: str, info) -> str:
+        env = info.data.get("app_env", "development")
+        if env == "production" and "replace_with" in v:
+            raise ValueError("JWT_SECRET_KEY must be replaced with a real secret in production")
+        return v
+
+    @property
+    def cors_origins(self) -> list[str]:
+        origins = [self.frontend_url]
+        if self.app_env == "development":
+            for dev_origin in ("http://localhost:5173", "http://127.0.0.1:5173"):
+                if dev_origin not in origins:
+                    origins.append(dev_origin)
+        return origins
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()  # type: ignore[call-arg]

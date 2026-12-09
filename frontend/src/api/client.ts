@@ -1,0 +1,472 @@
+import { useAuthStore, type AuthUser } from "@/store/authStore";
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api/v1";
+
+export interface TokenResponse {
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+  user: AuthUser;
+}
+
+export type VerificationStatus = "UNVERIFIED" | "VERIFIED" | "REJECTED";
+export type SourceType = "USER_ENTERED" | "MASTER_RESUME" | "OTHER";
+
+export interface CandidateProfile {
+  id: string;
+  user_id: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  location: string;
+  professional_summary: string;
+  links_json: Record<string, string>;
+  preferences_json: Record<string, string>;
+  languages_json: unknown[];
+}
+
+export interface EducationItem {
+  id: string;
+  institution: string;
+  degree: string;
+  field_of_study: string;
+  start_date: string;
+  end_date: string;
+  graduation_date: string;
+  source_type: SourceType;
+  verification_status: VerificationStatus;
+  source_fact_ids: string[];
+}
+
+export interface SkillItem {
+  id: string;
+  name: string;
+  proficiency: string | null;
+  source_type: SourceType;
+  verification_status: VerificationStatus;
+  source_fact_ids: string[];
+}
+
+export interface ExperienceItem {
+  id: string;
+  organization: string;
+  role: string;
+  employment_type: string;
+  start_date: string;
+  end_date: string;
+  description: string;
+  source_type: SourceType;
+  verification_status: VerificationStatus;
+  source_fact_ids: string[];
+}
+
+export interface ProjectItem {
+  id: string;
+  name: string;
+  description: string;
+  technologies: string[];
+  links: string[];
+  source_type: SourceType;
+  verification_status: VerificationStatus;
+  source_fact_ids: string[];
+}
+
+export interface CertificationItem {
+  id: string;
+  name: string;
+  issuer: string;
+  issue_date: string;
+  expiry_date: string;
+  source_type: SourceType;
+  verification_status: VerificationStatus;
+  source_fact_ids: string[];
+}
+
+export interface MasterResumeItem {
+  id: string;
+  user_id: string;
+  original_filename: string;
+  mime_type: string;
+  file_size: number;
+  has_parsed_text: boolean;
+  created_at: string;
+}
+
+export interface MasterResumeDetail extends MasterResumeItem {
+  parsed_text: string;
+}
+
+export interface ExtractedSuggestion {
+  fact_id: string;
+  category: string;
+  value_json: Record<string, unknown>;
+  source_type: SourceType;
+  source_reference: string;
+  verification_status: VerificationStatus;
+}
+
+export interface ExtractResumeResponse {
+  resume_id: string;
+  parsed_text_length: number;
+  suggestions: ExtractedSuggestion[];
+}
+
+export interface JobItem {
+  id: string;
+  user_id: string;
+  normalized_url: string;
+  job_url: string;
+  application_url: string;
+  title: string;
+  company: string;
+  location: string;
+  employment_type: string;
+  description: string;
+  extraction_source: string;
+  extraction_confidence: number;
+  created_at: string;
+}
+
+export interface RequirementMatch {
+  type: string;
+  requirement: string;
+  classification: "SUPPORTED" | "UNVERIFIED" | "MISSING" | "NOT_APPLICABLE";
+  supporting_fact_ids: string[];
+  explanation: string;
+}
+
+export interface JobAnalysisItem {
+  id: string;
+  job_id: string;
+  required_skills_json: string[];
+  preferred_skills_json: string[];
+  responsibilities_json: string[];
+  requirements_json: RequirementMatch[];
+  matches_json: RequirementMatch[];
+  missing_json: RequirementMatch[];
+  unverified_json: RequirementMatch[];
+  keyword_coverage: number;
+  created_at: string;
+}
+
+export interface AISettingItem {
+  task: "extraction" | "analysis" | "resume" | "answer" | "mapping";
+  model: string;
+  temperature: number;
+  max_tokens: number;
+  is_custom: boolean;
+}
+
+export interface AIModelsResponse {
+  openrouter_configured: boolean;
+  tasks: AISettingItem[];
+}
+
+export interface AIUsageLogItem {
+  id: string;
+  task: string;
+  model: string;
+  prompt_tokens: number;
+  completion_tokens: number;
+  latency_ms: number;
+  status: string;
+  created_at: string;
+}
+
+export type ApplicationStatus =
+  | "SAVED"
+  | "PREPARING"
+  | "APPLIED"
+  | "ASSESSMENT"
+  | "INTERVIEW"
+  | "OFFER"
+  | "REJECTED"
+  | "WITHDRAWN";
+
+export interface ApplicationItem {
+  id: string;
+  user_id: string;
+  job_id: string;
+  tailored_resume_id: string | null;
+  status: ApplicationStatus;
+  applied_at: string | null;
+  notes: string;
+  job_title: string;
+  job_company: string;
+  job_url: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApplicationAnswerItem {
+  id: string;
+  user_id: string;
+  job_id: string | null;
+  question: string;
+  answer: string;
+  source_type: string;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "NEEDS_USER_INPUT";
+  confidence: number;
+  supporting_fact_ids: string[];
+  missing_information: string[];
+  requires_user_confirmation: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TailoredResumeItem {
+  id: string;
+  user_id: string;
+  job_id: string;
+  master_resume_id: string | null;
+  version: number;
+  template: string;
+  content_json: {
+    summary?: string;
+    summary_fact_ids?: string[];
+    skills?: Array<{ name: string; source_fact_ids: string[] }>;
+    experiences?: Array<{
+      organization: string;
+      role: string;
+      start_date?: string;
+      end_date?: string;
+      bullets: Array<{ text: string; source_fact_ids: string[]; edit_reason?: string }>;
+    }>;
+    unsupported_requirements?: string[];
+  };
+  has_docx: boolean;
+  has_pdf: boolean;
+  validation_report_json: {
+    valid?: boolean;
+    ungrounded_claims_stripped?: Array<{ section: string; claim: string }>;
+    pdf_available?: boolean;
+  };
+  created_at: string;
+}
+
+export interface FullProfileResponse {
+  profile: CandidateProfile;
+  education: EducationItem[];
+  skills: SkillItem[];
+  experiences: ExperienceItem[];
+  projects: ProjectItem[];
+  certifications: CertificationItem[];
+  facts: Array<{
+    id: string;
+    category: string;
+    source_type: SourceType;
+    verification_status: VerificationStatus;
+  }>;
+}
+
+class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  retryOn401 = true
+): Promise<T> {
+  const { accessToken, refreshToken, setSession, clearSession } = useAuthStore.getState();
+
+  const headers = new Headers(options.headers);
+  if (!headers.has("Content-Type") && options.body && !(options.body instanceof FormData)) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (accessToken) {
+    headers.set("Authorization", `Bearer ${accessToken}`);
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+
+  if (res.status === 401 && retryOn401 && refreshToken) {
+    const refreshRes = await fetch(`${API_BASE}/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+    if (refreshRes.ok) {
+      const data = (await refreshRes.json()) as TokenResponse;
+      setSession(data.access_token, data.refresh_token, data.user);
+      return request<T>(path, options, false);
+    }
+    clearSession();
+  }
+
+  if (!res.ok) {
+    let detail = `Request failed (${res.status})`;
+    try {
+      const errData = (await res.json()) as { detail?: string };
+      if (errData.detail) detail = errData.detail;
+    } catch {
+      // ignore non-JSON error
+    }
+    throw new ApiError(res.status, detail);
+  }
+
+  if (res.status === 204) {
+    return undefined as T;
+  }
+
+  return (await res.json()) as T;
+}
+
+export const api = {
+  health: () => request<{ status: string; database: string }>("/health"),
+  register: (body: { email: string; password: string; full_name: string }) =>
+    request<TokenResponse>("/auth/register", { method: "POST", body: JSON.stringify(body) }, false),
+  login: (body: { email: string; password: string }) =>
+    request<TokenResponse>("/auth/login", { method: "POST", body: JSON.stringify(body) }, false),
+  logout: (refreshToken: string | null) =>
+    request<void>("/auth/logout", {
+      method: "POST",
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    }),
+  getProfile: () => request<FullProfileResponse>("/profile"),
+  updateProfile: (body: Partial<CandidateProfile>) =>
+    request<CandidateProfile>("/profile", { method: "PUT", body: JSON.stringify(body) }),
+  verifyEntity: (body: {
+    entity_type: "education" | "skill" | "experience" | "project" | "certification" | "fact";
+    entity_id: string;
+    status: VerificationStatus;
+  }) => request("/profile/verify", { method: "POST", body: JSON.stringify(body) }),
+  exportProfile: () => request<FullProfileResponse>("/profile/export"),
+  importJsonResume: (body: { data: Record<string, unknown>; mark_verified: boolean }) =>
+    request<{
+      updated_profile: boolean;
+      skills_added: number;
+      education_added: number;
+      experiences_added: number;
+      projects_added: number;
+      certifications_added: number;
+      verification_status: VerificationStatus;
+    }>("/profile/import-json", { method: "POST", body: JSON.stringify(body) }),
+
+  addEducation: (body: Omit<EducationItem, "id" | "source_type" | "verification_status" | "source_fact_ids">) =>
+    request<EducationItem>("/profile/education", { method: "POST", body: JSON.stringify(body) }),
+  deleteEducation: (id: string) =>
+    request<void>(`/profile/education/${id}`, { method: "DELETE" }),
+
+  addSkill: (body: { name: string; proficiency?: string | null }) =>
+    request<SkillItem>("/profile/skills", { method: "POST", body: JSON.stringify(body) }),
+  deleteSkill: (id: string) =>
+    request<void>(`/profile/skills/${id}`, { method: "DELETE" }),
+
+  addExperience: (body: Omit<ExperienceItem, "id" | "source_type" | "verification_status" | "source_fact_ids">) =>
+    request<ExperienceItem>("/profile/experiences", { method: "POST", body: JSON.stringify(body) }),
+  deleteExperience: (id: string) =>
+    request<void>(`/profile/experiences/${id}`, { method: "DELETE" }),
+
+  addProject: (body: Omit<ProjectItem, "id" | "source_type" | "verification_status" | "source_fact_ids">) =>
+    request<ProjectItem>("/profile/projects", { method: "POST", body: JSON.stringify(body) }),
+  deleteProject: (id: string) =>
+    request<void>(`/profile/projects/${id}`, { method: "DELETE" }),
+
+  addCertification: (body: Omit<CertificationItem, "id" | "source_type" | "verification_status" | "source_fact_ids">) =>
+    request<CertificationItem>("/profile/certifications", { method: "POST", body: JSON.stringify(body) }),
+  deleteCertification: (id: string) =>
+    request<void>(`/profile/certifications/${id}`, { method: "DELETE" }),
+
+  listMasterResumes: () => request<MasterResumeItem[]>("/resumes"),
+  getMasterResume: (id: string) => request<MasterResumeDetail>(`/resumes/${id}`),
+  uploadMasterResume: (file: File) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    return request<MasterResumeItem>("/resumes/upload", {
+      method: "POST",
+      body: formData,
+    });
+  },
+  extractMasterResume: (resumeId: string) =>
+    request<ExtractResumeResponse>("/resumes/extract", {
+      method: "POST",
+      body: JSON.stringify({ resume_id: resumeId }),
+    }),
+  deleteMasterResume: (id: string) =>
+    request<void>(`/resumes/${id}`, { method: "DELETE" }),
+
+  listJobs: () => request<JobItem[]>("/jobs"),
+  createJob: (body: {
+    job_url?: string;
+    title: string;
+    company?: string;
+    location?: string;
+    employment_type?: string;
+    description: string;
+  }) => request<JobItem>("/jobs", { method: "POST", body: JSON.stringify(body) }),
+  deleteJob: (id: string) => request<void>(`/jobs/${id}`, { method: "DELETE" }),
+  analyzeJob: (jobId: string) =>
+    request<JobAnalysisItem>("/ai/analyze-job", {
+      method: "POST",
+      body: JSON.stringify({ job_id: jobId }),
+    }),
+  getAIModels: () => request<AIModelsResponse>("/ai/models"),
+  updateAISetting: (body: {
+    task: AISettingItem["task"];
+    model: string;
+    temperature: number;
+    max_tokens: number;
+  }) => request<AISettingItem>("/ai/settings", { method: "PUT", body: JSON.stringify(body) }),
+  getAIUsage: () => request<AIUsageLogItem[]>("/ai/usage"),
+
+  listTailoredResumes: () => request<TailoredResumeItem[]>("/tailored-resumes"),
+  tailorResume: (body: { job_id: string; master_resume_id?: string | null }) =>
+    request<TailoredResumeItem>("/ai/tailor-resume", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  regenerateTailoredResume: (id: string) =>
+    request<TailoredResumeItem>(`/tailored-resumes/${id}/regenerate`, { method: "POST" }),
+  downloadTailoredResume: async (id: string, format: "docx" | "pdf", filename: string) => {
+    const { accessToken } = useAuthStore.getState();
+    const res = await fetch(`${API_BASE}/tailored-resumes/${id}/download?format=${format}`, {
+      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+    });
+    if (!res.ok) {
+      throw new Error(`Download failed (${res.status})`);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
+
+  listAnswers: () => request<ApplicationAnswerItem[]>("/answers"),
+  generateAnswer: (body: { question: string; job_id?: string | null }) =>
+    request<ApplicationAnswerItem>("/ai/generate-answer", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateAnswer: (id: string, body: { answer?: string; status?: ApplicationAnswerItem["status"] }) =>
+    request<ApplicationAnswerItem>(`/answers/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  deleteAnswer: (id: string) => request<void>(`/answers/${id}`, { method: "DELETE" }),
+
+  listApplications: () => request<ApplicationItem[]>("/applications"),
+  createApplication: (body: {
+    job_id: string;
+    tailored_resume_id?: string | null;
+    status?: ApplicationStatus;
+    notes?: string;
+  }) => request<ApplicationItem>("/applications", { method: "POST", body: JSON.stringify(body) }),
+  updateApplication: (
+    id: string,
+    body: { status?: ApplicationStatus; notes?: string }
+  ) =>
+    request<ApplicationItem>(`/applications/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  deleteApplication: (id: string) =>
+    request<void>(`/applications/${id}`, { method: "DELETE" }),
+};

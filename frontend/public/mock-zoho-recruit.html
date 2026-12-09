@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Zoho Recruit Mock Application</title>
+  </head>
+  <body>
+    <main>
+      <h1 class="cw-job-title">Backend Software Engineer</h1>
+      <div class="cw-company-name">Zoho Mock Corp</div>
+      <form id="zoho-recruit-form" onsubmit="event.preventDefault();">
+        <!-- Grouped First Name with Salutation dropdown & generated ID -->
+        <div class="rec-form-row">
+          <label class="rec-label">First Name <span class="required">*</span></label>
+          <div class="input-group">
+            <select id="rec-form_45468000000003148">
+              <option value="">-None-</option>
+              <option value="Mr.">Mr.</option>
+              <option value="Ms.">Ms.</option>
+              <option value="Dr.">Dr.</option>
+            </select>
+            <input id="rec-form_45468000000003149" type="text" required />
+          </div>
+        </div>
+
+        <!-- Last Name without label[for] -->
+        <div class="rec-form-row">
+          <span class="rec-label">Last Name</span>
+          <div>
+            <input id="rec-form_45468000000003151" type="text" />
+          </div>
+        </div>
+
+        <!-- Email with generated ID -->
+        <div class="rec-form-row">
+          <label>Email</label>
+          <input id="rec-form_45468000000003155" type="text" />
+        </div>
+
+        <!-- Grouped Mobile with Country Code dropdown & inputId -->
+        <div class="rec-form-row">
+          <label>Mobile</label>
+          <div class="input-group">
+            <select id="rec-form_45468000000003160">
+              <option value="+1">+1</option>
+              <option value="+91">+91</option>
+              <option value="+44">+44</option>
+            </select>
+            <input id="inputId" type="text" />
+          </div>
+        </div>
+
+        <!-- Custom dropdown -->
+        <div class="rec-form-row">
+          <label>Current Company</label>
+          <input id="rec-form_45468000000003161" type="text" />
+        </div>
+
+        <!-- Custom ARIA combobox -->
+        <div class="rec-form-row">
+          <label id="lbl-degree">Degree</label>
+          <div role="combobox" aria-labelledby="lbl-degree" id="custom-degree-combo">
+            <div role="option">B.Tech</div>
+            <div role="option">M.S.</div>
+          </div>
+        </div>
+
+        <!-- Unknown field with generated ID -->
+        <div class="rec-form-row">
+          <label>Internal Referral Code</label>
+          <input id="rec-form_45468000000009999" type="text" />
+        </div>
+
+        <!-- CAPTCHA must be ignored -->
+        <div class="rec-form-row">
+          <label>Security Verification CAPTCHA</label>
+          <input id="captcha_input" name="captcha" type="text" />
+        </div>
+
+        <!-- Hidden field must be ignored -->
+        <div class="rec-form-row" style="display: none">
+          <label>Hidden Field</label>
+          <input id="hidden_zoho" type="text" />
+        </div>
+
+        <button type="submit">Submit Application</button>
+      </form>
+    </main>
+  </body>
+</html>

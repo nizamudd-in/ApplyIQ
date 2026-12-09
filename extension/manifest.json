@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "AI JobPilot",
+  "version": "0.1.0",
+  "description": "One-click, fact-grounded job application assistant. Never submits automatically.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://localhost:8000/*", "http://127.0.0.1:8000/*"],
+  "optional_host_permissions": ["http://localhost/*", "http://127.0.0.1/*", "https://*/*"],
+  "background": {
+    "service_worker": "service-worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "src/popup/popup.html",
+    "default_title": "AI JobPilot"
+  }
+}
