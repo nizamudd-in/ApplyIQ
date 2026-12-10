@@ -23,7 +23,9 @@ SEMANTIC_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("phone_country_code", re.compile(r"\b(country\s*code|dial\s*code|isd\s*code)\b", re.I)),
     (
         "phone",
-        re.compile(r"\b(mobile(\s*number)?|phone(\s*number)?|cell|telephone|contact\s*number)\b", re.I),
+        re.compile(
+            r"\b(mobile(\s*number)?|phone(\s*number)?|cell|telephone|contact\s*number)\b", re.I
+        ),
     ),
     ("linkedin_url", re.compile(r"\b(linkedin(\s*url|\s*profile)?)\b", re.I)),
     ("github_url", re.compile(r"\b(github(\s*url|\s*profile)?)\b", re.I)),
@@ -246,7 +248,9 @@ class FormMappingService:
                         field_id=field.field_id,
                         label=field.label,
                         label_evidence=field.label_evidence,
-                        semantic_field=semantic if semantic != "UNMAPPED" else "application_question",
+                        semantic_field=semantic
+                        if semantic != "UNMAPPED"
+                        else "application_question",
                         candidate_field=f"application_answer:{ans.id}",
                         proposed_value=ans.answer,
                         confidence=ans.confidence,
@@ -315,13 +319,33 @@ class FormMappingService:
             val = local_phone if has_separate_country_code and dial_code else phone_raw
             return ("profile.phone", val, [], "Mapped to phone/mobile number.")
         if semantic == "location":
-            return ("profile.location", profile.location if profile else "", [], "Mapped to location.")
+            return (
+                "profile.location",
+                profile.location if profile else "",
+                [],
+                "Mapped to location.",
+            )
         if semantic == "linkedin_url":
-            return ("profile.links.linkedin", str(links.get("linkedin", "")), [], "Mapped to LinkedIn URL.")
+            return (
+                "profile.links.linkedin",
+                str(links.get("linkedin", "")),
+                [],
+                "Mapped to LinkedIn URL.",
+            )
         if semantic == "github_url":
-            return ("profile.links.github", str(links.get("github", "")), [], "Mapped to GitHub URL.")
+            return (
+                "profile.links.github",
+                str(links.get("github", "")),
+                [],
+                "Mapped to GitHub URL.",
+            )
         if semantic == "website_url":
-            return ("profile.links.website", str(links.get("website", "")), [], "Mapped to website URL.")
+            return (
+                "profile.links.website",
+                str(links.get("website", "")),
+                [],
+                "Mapped to website URL.",
+            )
         if semantic == "current_company":
             fids = [str(x) for x in (exp.source_fact_ids or [])] if exp else []
             return (

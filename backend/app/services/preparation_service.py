@@ -144,9 +144,7 @@ class PreparationService:
 
                 # 3. GENERATING_RESUME
                 _advance(PreparationStatus.GENERATING_RESUME)
-                template = str(
-                    payload.user_preferences.get("resume_template", "ats_single_column")
-                )
+                template = str(payload.user_preferences.get("resume_template", "jakes_resume"))
                 tailored = await ResumeTailoringService.tailor_resume(
                     db, user_id=user_id, job_id=job.id, template=template
                 )
@@ -341,7 +339,9 @@ class PreparationService:
         return PreparationResponse(
             preparation_id=prep.id,
             status=prep.status,
-            context_source=ContextSource(res.get("context_source", ContextSource.PROFILE_ONLY.value)),
+            context_source=ContextSource(
+                res.get("context_source", ContextSource.PROFILE_ONLY.value)
+            ),
             preparation_mode=PreparationMode(
                 res.get("preparation_mode", PreparationMode.PROFILE_ONLY.value)
             ),

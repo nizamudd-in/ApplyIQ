@@ -275,9 +275,7 @@ def test_6_multiple_tabs_isolated(client: TestClient) -> None:
     assert r2["job_title"] == "Job Two"
 
 
-def test_7_expired_context_rejected_and_cleaned(
-    client: TestClient, db_session: Session
-) -> None:
+def test_7_expired_context_rejected_and_cleaned(client: TestClient, db_session: Session) -> None:
     from app.models.automation import ApplicationContext
 
     token = _register(client, "expired@example.com")
@@ -331,7 +329,11 @@ def test_8_unauthenticated_and_unauthorized_context_access(client: TestClient) -
     ctx_res = client.post(
         "/api/v1/automation/contexts",
         headers={"Authorization": f"Bearer {alice}"},
-        json={"source_url": "https://alice.test/j", "job_title": "Alice Job", "job_description": "G" * 80},
+        json={
+            "source_url": "https://alice.test/j",
+            "job_title": "Alice Job",
+            "job_description": "G" * 80,
+        },
     )
     ctx_id = ctx_res.json()["id"]
 
@@ -365,7 +367,11 @@ def test_10_ambiguous_job_matching_falls_back_to_profile_only(client: TestClient
     res = client.get(
         "/api/v1/automation/contexts/resolve",
         headers=headers,
-        params={"url": "https://other.test/apply", "job_title": "Software Engineer", "company": "SameCo"},
+        params={
+            "url": "https://other.test/apply",
+            "job_title": "Software Engineer",
+            "company": "SameCo",
+        },
     ).json()
     assert res["ambiguous"] is True
     assert res["context_source"] == "PROFILE_ONLY"

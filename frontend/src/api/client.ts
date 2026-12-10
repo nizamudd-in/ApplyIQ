@@ -217,7 +217,7 @@ export interface ApplicationAnswerItem {
 export interface TailoredResumeItem {
   id: string;
   user_id: string;
-  job_id: string;
+  job_id: string | null;
   master_resume_id: string | null;
   version: number;
   template: string;
@@ -232,14 +232,36 @@ export interface TailoredResumeItem {
       end_date?: string;
       bullets: Array<{ text: string; source_fact_ids: string[]; edit_reason?: string }>;
     }>;
+    projects?: Array<{
+      name: string;
+      description?: string;
+      technologies?: string[];
+      bullets: Array<{ text: string; source_fact_ids: string[]; edit_reason?: string }>;
+    }>;
+    education?: Array<{
+      institution: string;
+      degree?: string;
+      field_of_study?: string;
+      graduation_date?: string;
+      source_fact_ids: string[];
+    }>;
     unsupported_requirements?: string[];
   };
+  has_tex: boolean;
   has_docx: boolean;
   has_pdf: boolean;
   validation_report_json: {
     valid?: boolean;
     ungrounded_claims_stripped?: Array<{ section: string; claim: string }>;
     pdf_available?: boolean;
+    latex_error?: string;
+    layout_validation?: {
+      pdf_valid?: boolean;
+      page_count?: number;
+      page_overflow?: boolean;
+      ats_text_extractable?: boolean;
+      compiler?: string;
+    };
   };
   created_at: string;
 }
@@ -414,17 +436,34 @@ export const api = {
   }) => request<AISettingItem>("/ai/settings", { method: "PUT", body: JSON.stringify(body) }),
   getAIUsage: () => request<AIUsageLogItem[]>("/ai/usage"),
 
-  listTailoredResumes: () => request<TailoredResumeItem[]>("/tailored-resumes"),
-  tailorResume: (body: { job_id: string; master_resume_id?: string | null }) =>
-    request<TailoredResumeItem>("/ai/tailor-resume", {
+  listTailoredResumes: () => request<TailoredResumeItem[]>("/resumes/generated"),
+  tailorResume: (body: {
+    job_id?: string | null;
+    job_description?: string;
+    job_title?: string;
+    company?: string;
+    master_resume_id?: string | null;
+    template?: string;
+  }) =>
+    request<TailoredResumeItem>("/resumes/generate", {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  getGeneratedResumeSource: (id: string) =>
+    request<{ id: string; version: number; template: string; tex_source: string }>(
+      `/resumes/generated/${id}/source`
+    ),
+  deleteGeneratedResume: (id: string) =>
+    request<void>(`/resumes/generated/${id}`, { method: "DELETE" }),
   regenerateTailoredResume: (id: string) =>
     request<TailoredResumeItem>(`/tailored-resumes/${id}/regenerate`, { method: "POST" }),
-  downloadTailoredResume: async (id: string, format: "docx" | "pdf", filename: string) => {
+  downloadTailoredResume: async (
+    id: string,
+    format: "docx" | "pdf" | "tex",
+    filename: string
+  ) => {
     const { accessToken } = useAuthStore.getState();
-    const res = await fetch(`${API_BASE}/tailored-resumes/${id}/download?format=${format}`, {
+    const res = await fetch(`${API_BASE}/resumes/generated/${id}/download?format=${format}`, {
       headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
     });
     if (!res.ok) {

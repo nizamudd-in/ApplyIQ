@@ -302,8 +302,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   if (message.type === "DOWNLOAD_RESUME") {
+    const fmt = message.payload.format || "pdf";
     authenticatedFetch(
-      `/tailored-resumes/${message.payload.tailoredResumeId}/download?format=docx`
+      `/resumes/generated/${message.payload.tailoredResumeId}/download?format=${fmt}`
     )
       .then(async (res) => {
         if (!res.ok) throw new Error(`Download failed (${res.status})`);
@@ -311,7 +312,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         const bytes = Array.from(new Uint8Array(buf));
         return {
           bytes,
-          filename: `tailored_resume_v${message.payload.version}.docx`,
+          format: fmt,
+          filename: `tailored_resume_v${message.payload.version}.${fmt}`,
         };
       })
       .then((data) => sendResponse({ ok: true, data }))

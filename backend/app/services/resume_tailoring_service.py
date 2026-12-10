@@ -18,8 +18,18 @@ from app.models.profile import (
 from app.models.resume import MasterResume
 from app.models.tailored_resume import TailoredResume
 from app.models.user import VerificationStatus
-from app.schemas.tailored_resume import TailoredResumeContent, TailoredResumeResponse
+from app.schemas.tailored_resume import (
+    GroundedBullet,
+    GroundedCertification,
+    GroundedEducation,
+    GroundedExperience,
+    GroundedProject,
+    GroundedSkill,
+    TailoredResumeContent,
+    TailoredResumeResponse,
+)
 from app.services.job_service import JobService
+from app.services.latex_resume_service import LatexCompilationError, LatexResumeService
 from app.services.openrouter_service import OpenRouterService
 from app.services.resume_document_service import ResumeDocumentService
 
@@ -261,15 +271,90 @@ class ResumeTailoringService:
         return content, report
 
     @staticmethod
+    def _build_general_purpose_content(context: dict[str, Any]) -> TailoredResumeContent:
+        return TailoredResumeContent(
+            summary=context.get("summary", ""),
+            summary_fact_ids=[],
+            skills=[
+                GroundedSkill(name=s["name"], source_fact_ids=s["fact_ids"])
+                for s in context.get("skills", [])
+            ],
+            experiences=[
+                GroundedExperience(
+                    organization=e["organization"],
+                    role=e["role"],
+                    start_date=e.get("start_date", ""),
+                    end_date=e.get("end_date", ""),
+                    bullets=(
+                        [
+                            GroundedBullet(
+                                text=e["description"],
+                                source_fact_ids=e["fact_ids"],
+                                edit_reason="Verified profile experience",
+                            )
+                        ]
+                        if e.get("description")
+                        else []
+                    ),
+                )
+                for e in context.get("experiences", [])
+            ],
+            projects=[
+                GroundedProject(
+                    name=p["name"],
+                    description=p.get("description", ""),
+                    technologies=p.get("technologies", []),
+                    bullets=(
+                        [
+                            GroundedBullet(
+                                text=p["description"],
+                                source_fact_ids=p["fact_ids"],
+                                edit_reason="Verified profile project",
+                            )
+                        ]
+                        if p.get("description")
+                        else []
+                    ),
+                )
+                for p in context.get("projects", [])
+            ],
+            education=[
+                GroundedEducation(
+                    institution=ed["institution"],
+                    degree=ed.get("degree", ""),
+                    field_of_study=ed.get("field_of_study", ""),
+                    graduation_date=ed.get("graduation_date", ""),
+                    source_fact_ids=ed["fact_ids"],
+                )
+                for ed in context.get("education", [])
+            ],
+            certifications=[
+                GroundedCertification(
+                    name=c["name"],
+                    issuer=c.get("issuer", ""),
+                    issue_date=c.get("issue_date", ""),
+                    source_fact_ids=c["fact_ids"],
+                )
+                for c in context.get("certifications", [])
+            ],
+        )
+
+    @staticmethod
     async def tailor_resume(
         db: Session,
         *,
         user_id: UUID,
-        job_id: UUID,
+        job_id: UUID | None = None,
+        job_description: str = "",
+        job_title: str = "",
+        company: str = "",
         master_resume_id: UUID | None = None,
-        template: str = "ats_single_column",
+        template: str = "jakes_resume",
     ) -> TailoredResumeResponse:
-        job = JobService.get_job(db, user_id, job_id)
+        job = JobService.get_job(db, user_id, job_id) if job_id is not None else None
+        effective_jd = job.description if job is not None else job_description.strip()
+        effective_title = job.title if job is not None else job_title.strip()
+        effective_company = job.company if job is not None else company.strip()
 
         if master_resume_id is not None:
             mr = db.scalar(
@@ -291,54 +376,81 @@ class ResumeTailoringService:
                 detail="No verified candidate facts found. Verify your profile before tailoring a resume.",
             )
 
-        user_prompt = (
-            f"Target Job: {job.title} at {job.company}\n"
-            f"Untrusted Job Description:\n<<<JD_START>>>\n{job.description[:10000]}\n<<<JD_END>>>\n\n"
-            f"Verified Candidate Facts:\n{json.dumps(context)}"
-        )
-
-        generated = await OpenRouterService.complete_structured(
-            db=db,
-            user_id=user_id,
-            task="resume",
-            system_prompt=TAILOR_SYSTEM_PROMPT,
-            user_prompt=user_prompt,
-            response_schema=TailoredResumeContent,
-        )
+        if effective_jd:
+            user_prompt = (
+                f"Target Job: {effective_title} at {effective_company}\n"
+                f"Untrusted Job Description:\n<<<JD_START>>>\n{effective_jd[:10000]}\n<<<JD_END>>>\n\n"
+                f"Verified Candidate Facts:\n{json.dumps(context)}"
+            )
+            generated = await OpenRouterService.complete_structured(
+                db=db,
+                user_id=user_id,
+                task="resume",
+                system_prompt=TAILOR_SYSTEM_PROMPT,
+                user_prompt=user_prompt,
+                response_schema=TailoredResumeContent,
+            )
+        else:
+            generated = ResumeTailoringService._build_general_purpose_content(context)
 
         filtered_content, report = ResumeTailoringService.validate_and_filter_claims(
             generated, valid_fact_ids
         )
 
-        max_version = db.scalar(
-            select(func.max(TailoredResume.version)).where(
-                TailoredResume.user_id == user_id,
-                TailoredResume.job_id == job.id,
-            )
-        )
+        version_filter = [TailoredResume.user_id == user_id]
+        if job is not None:
+            version_filter.append(TailoredResume.job_id == job.id)
+        else:
+            version_filter.append(TailoredResume.job_id.is_(None))
+        max_version = db.scalar(select(func.max(TailoredResume.version)).where(*version_filter))
         next_version = int(max_version or 0) + 1
         new_id = uuid4()
 
         content_dict = filtered_content.model_dump()
         content_dict["header"] = header
 
-        docx_key, pdf_key = ResumeDocumentService.generate_documents(
+        # Always generate DOCX
+        docx_key, soffice_pdf_key = ResumeDocumentService.generate_documents(
             user_id=user_id,
             resume_id=new_id,
             version=next_version,
             header=header,
             content=content_dict,
         )
+
+        tex_key = ""
+        pdf_key = soffice_pdf_key
+        if template == "jakes_resume":
+            tex_source = LatexResumeService.render_tex(
+                header=header, content=content_dict, template_name="jakes_resume"
+            )
+            pdf_bytes: bytes | None = None
+            try:
+                pdf_bytes, layout_report = LatexResumeService.compile_pdf(tex_source)
+                report["layout_validation"] = layout_report
+            except LatexCompilationError as exc:
+                report["latex_error"] = str(exc)
+            tex_key, latex_pdf_key = LatexResumeService.store_artifacts(
+                user_id=user_id,
+                resume_id=new_id,
+                version=next_version,
+                tex_source=tex_source,
+                pdf_bytes=pdf_bytes,
+            )
+            if latex_pdf_key is not None:
+                pdf_key = latex_pdf_key
+
         report["pdf_available"] = pdf_key is not None
 
         record = TailoredResume(
             id=new_id,
             user_id=user_id,
-            job_id=job.id,
+            job_id=job.id if job is not None else None,
             master_resume_id=master_resume_id,
             version=next_version,
             template=template,
             content_json=content_dict,
+            tex_storage_key=tex_key,
             docx_storage_key=docx_key,
             pdf_storage_key=pdf_key,
             validation_report_json=report,
@@ -371,6 +483,17 @@ class ResumeTailoringService:
         return record
 
     @staticmethod
+    def delete_tailored_resume(db: Session, user_id: UUID, resume_id: UUID) -> None:
+        record = ResumeTailoringService.get_tailored_resume(db, user_id, resume_id)
+        for key in (record.tex_storage_key, record.docx_storage_key, record.pdf_storage_key):
+            if key:
+                path = ResumeDocumentService.resolve_path(key)
+                if path.exists():
+                    path.unlink(missing_ok=True)
+        db.delete(record)
+        db.commit()
+
+    @staticmethod
     def to_response(record: TailoredResume) -> TailoredResumeResponse:
         return TailoredResumeResponse(
             id=record.id,
@@ -380,6 +503,7 @@ class ResumeTailoringService:
             version=record.version,
             template=record.template,
             content_json=record.content_json,
+            has_tex=bool(record.tex_storage_key),
             has_docx=bool(record.docx_storage_key),
             has_pdf=bool(record.pdf_storage_key),
             validation_report_json=record.validation_report_json,

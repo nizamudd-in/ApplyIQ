@@ -29,7 +29,7 @@ const mappingsList = document.getElementById("mappings-list")!;
 const autofillReportEl = document.getElementById("autofill-report")!;
 
 let currentPrepId: string | null = null;
-let currentResume: { id: string; version: number } | null = null;
+let currentResume: { id: string; version: number; format: "pdf" | "docx" } | null = null;
 let currentMappings: MappingPreview[] = [];
 let cancelRequested = false;
 
@@ -81,7 +81,7 @@ function renderPreview(prep: {
   preparation_mode?: string;
   has_jd?: boolean;
   job?: { title?: string; company?: string } | null;
-  tailored_resume?: { id: string; version: number; has_docx: boolean } | null;
+  tailored_resume?: { id: string; version: number; has_docx: boolean; has_pdf?: boolean } | null;
   field_mappings: MappingPreview[];
 }) {
   currentPrepId = prep.preparation_id;
@@ -96,9 +96,17 @@ function renderPreview(prep: {
   contextSummaryEl.innerHTML = `<div><strong>${jobLabel}</strong></div><div><span class="badge ${prep.has_jd ? "green" : "amber"}">${jdLabel}</span> <span class="badge">${prep.context_source || "PROFILE_ONLY"}</span> <span class="badge">${modeLabel}</span></div>`;
 
   if (prep.tailored_resume) {
-    currentResume = { id: prep.tailored_resume.id, version: prep.tailored_resume.version };
-    resumeStatus.innerHTML = `<span class="badge green">Tailored Resume v${prep.tailored_resume.version} Ready (DOCX)</span> — download and attach manually.`;
-    downloadResumeBtn.style.display = prep.tailored_resume.has_docx ? "block" : "none";
+    const fmt: "pdf" | "docx" = prep.tailored_resume.has_pdf ? "pdf" : "docx";
+    currentResume = {
+      id: prep.tailored_resume.id,
+      version: prep.tailored_resume.version,
+      format: fmt,
+    };
+    const label = fmt.toUpperCase();
+    resumeStatus.innerHTML = `<span class="badge green">Tailored Resume v${prep.tailored_resume.version} Ready (${label})</span> — download and attach manually.`;
+    downloadResumeBtn.textContent = `Download Tailored Resume (${label})`;
+    downloadResumeBtn.style.display =
+      prep.tailored_resume.has_pdf || prep.tailored_resume.has_docx ? "block" : "none";
   } else {
     currentResume = null;
     resumeStatus.innerHTML = `<span class="badge amber">Profile-Only Mode</span> — no job-specific tailored resume generated.`;
@@ -144,7 +152,11 @@ downloadResumeBtn.addEventListener("click", () => {
   chrome.runtime.sendMessage(
     {
       type: "DOWNLOAD_RESUME",
-      payload: { tailoredResumeId: currentResume.id, version: currentResume.version },
+      payload: {
+        tailoredResumeId: currentResume.id,
+        version: currentResume.version,
+        format: currentResume.format,
+      },
     },
     (res) => {
       if (!res?.ok || !res.data) {
@@ -152,9 +164,11 @@ downloadResumeBtn.addEventListener("click", () => {
         return;
       }
       const bytes = new Uint8Array(res.data.bytes as number[]);
-      const blob = new Blob([bytes], {
-        type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      });
+      const mime =
+        res.data.format === "pdf"
+          ? "application/pdf"
+          : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+      const blob = new Blob([bytes], { type: mime });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;

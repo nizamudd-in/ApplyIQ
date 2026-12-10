@@ -289,7 +289,9 @@ class ProfileService:
             loc = basics.get("location")
             if isinstance(loc, dict):
                 city = ", ".join(
-                    str(p) for p in [loc.get("city"), loc.get("region"), loc.get("countryCode")] if p
+                    str(p)
+                    for p in [loc.get("city"), loc.get("region"), loc.get("countryCode")]
+                    if p
                 )
                 if city:
                     profile.location = city[:200]
@@ -304,7 +306,11 @@ class ProfileService:
             if basics.get("url"):
                 links["website"] = str(basics["url"])
             for prof_link in basics.get("profiles") or []:
-                if isinstance(prof_link, dict) and prof_link.get("network") and prof_link.get("url"):
+                if (
+                    isinstance(prof_link, dict)
+                    and prof_link.get("network")
+                    and prof_link.get("url")
+                ):
                     links[str(prof_link["network"]).lower()] = str(prof_link["url"])
             profile.links_json = links
         elif exported_prof:

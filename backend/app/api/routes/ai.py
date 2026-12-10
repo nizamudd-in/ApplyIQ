@@ -51,6 +51,9 @@ async def tailor_resume(
         db,
         user_id=current_user.id,
         job_id=payload.job_id,
+        job_description=payload.job_description,
+        job_title=payload.job_title,
+        company=payload.company,
         master_resume_id=payload.master_resume_id,
         template=payload.template,
     )

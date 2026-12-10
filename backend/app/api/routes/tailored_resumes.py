@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.core.database import get_db
 from app.models.user import User
-from app.schemas.tailored_resume import TailoredResumeResponse
+from app.schemas.tailored_resume import TailoredResumeResponse, TailoredResumeSourceResponse
 from app.services.resume_document_service import ResumeDocumentService
 from app.services.resume_tailoring_service import ResumeTailoringService
 
@@ -36,7 +36,7 @@ def get_tailored_resume(
 @router.get("/{resume_id}/download")
 def download_tailored_resume(
     resume_id: UUID,
-    format: Literal["docx", "pdf"] = Query(default="docx"),
+    format: Literal["docx", "pdf", "tex"] = Query(default="docx"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> FileResponse:
@@ -50,6 +50,15 @@ def download_tailored_resume(
         path = ResumeDocumentService.resolve_path(record.pdf_storage_key)
         media_type = "application/pdf"
         filename = f"tailored_resume_v{record.version}.pdf"
+    elif format == "tex":
+        if not record.tex_storage_key:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="LaTeX source is not available for this resume.",
+            )
+        path = ResumeDocumentService.resolve_path(record.tex_storage_key)
+        media_type = "application/x-tex"
+        filename = f"tailored_resume_v{record.version}.tex"
     else:
         path = ResumeDocumentService.resolve_path(record.docx_storage_key)
         media_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -60,6 +69,40 @@ def download_tailored_resume(
             status_code=status.HTTP_404_NOT_FOUND, detail="Resume file not found on disk."
         )
     return FileResponse(path=str(path), media_type=media_type, filename=filename)
+
+
+@router.get("/{resume_id}/source", response_model=TailoredResumeSourceResponse)
+def get_tailored_resume_source(
+    resume_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TailoredResumeSourceResponse:
+    record = ResumeTailoringService.get_tailored_resume(db, current_user.id, resume_id)
+    if not record.tex_storage_key:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="LaTeX source is not available for this resume.",
+        )
+    path = ResumeDocumentService.resolve_path(record.tex_storage_key)
+    if not path.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="LaTeX file not found on disk."
+        )
+    return TailoredResumeSourceResponse(
+        id=record.id,
+        version=record.version,
+        template=record.template,
+        tex_source=path.read_text(encoding="utf-8"),
+    )
+
+
+@router.delete("/{resume_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_tailored_resume(
+    resume_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    ResumeTailoringService.delete_tailored_resume(db, current_user.id, resume_id)
 
 
 @router.post("/{resume_id}/regenerate", response_model=TailoredResumeResponse)

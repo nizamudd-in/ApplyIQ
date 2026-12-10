@@ -226,7 +226,11 @@ def test_preparation_idempotency_and_cancellation(
         "page_url": "http://localhost:5173/mock-job.html",
         "page_title": "Intern",
         "idempotency_key": "idem-key-123",
-        "extracted_page_content": {"job_title": "Intern", "company_name": "Acme", "job_description": "JD"},
+        "extracted_page_content": {
+            "job_title": "Intern",
+            "company_name": "Acme",
+            "job_description": "JD",
+        },
         "application_fields": [],
     }
     first = client.post("/api/v1/automation/prepare-application", headers=headers, json=req_body)

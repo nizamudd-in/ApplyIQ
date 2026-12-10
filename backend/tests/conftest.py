@@ -2,7 +2,16 @@ from collections.abc import Generator
 
 import pytest
 from app.core.database import Base, get_db
+from app.core.rate_limit import ai_rate_limiter, auth_rate_limiter
 from app.main import app
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limiters() -> None:
+    auth_rate_limiter.reset()
+    ai_rate_limiter.reset()
+
+
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker

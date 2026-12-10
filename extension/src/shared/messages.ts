@@ -28,7 +28,10 @@ export type ExtensionMessage =
     }
   | { type: "GET_PREPARATION"; payload: { preparationId: string } }
   | { type: "CANCEL_PREPARATION"; payload: { preparationId: string } }
-  | { type: "DOWNLOAD_RESUME"; payload: { tailoredResumeId: string; version: number } }
+  | {
+      type: "DOWNLOAD_RESUME";
+      payload: { tailoredResumeId: string; version: number; format?: "pdf" | "docx" };
+    }
   | {
       type: "REPORT_AUTOFILL";
       payload: { preparationId: string; report: AutofillReport };
