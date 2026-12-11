@@ -1,3 +1,15 @@
+export type ExtractionSourceType =
+  | "json_ld"
+  | "meta_tags"
+  | "platform_adapter"
+  | "generic_dom"
+  | "semantic_dom"
+  | "visible_text"
+  | "embedded_state"
+  | "manual";
+
+export type JdExtractionStatus = "EXTRACTED" | "PARTIAL" | "RECOVERED" | "NOT_FOUND" | "LOW_CONFIDENCE";
+
 export interface ExtractedJobContent {
   page_url: string;
   page_title: string;
@@ -5,9 +17,24 @@ export interface ExtractedJobContent {
   company_name: string;
   location: string;
   employment_type: string;
+  work_mode: string;
+  salary: string;
+  experience_requirements: string;
+  application_url: string;
   job_description: string;
-  extraction_source: "json_ld" | "meta_tags" | "platform_adapter" | "generic_dom";
+  responsibilities: string[];
+  required_skills: string[];
+  preferred_skills: string[];
+  qualifications: string[];
+  extraction_source: ExtractionSourceType;
+  extraction_strategy: string;
   extraction_confidence: number;
+  completeness_score: number;
+  source_reliability: number;
+  jd_status: JdExtractionStatus;
+  extraction_timestamp: string;
+  original_source_url: string;
+  field_evidence: Record<string, string>;
 }
 
 export interface DetectedField {

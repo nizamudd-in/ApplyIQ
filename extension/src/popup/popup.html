@@ -64,6 +64,28 @@
         color: #e4e4e7;
         border: 1px solid #27272a;
       }
+      textarea {
+        width: 100%;
+        box-sizing: border-box;
+        margin-top: 6px;
+        padding: 7px 9px;
+        border-radius: 6px;
+        border: 1px solid #27272a;
+        background: #0b0d10;
+        color: #f4f4f5;
+        font-size: 11px;
+        resize: vertical;
+      }
+      .btn-row {
+        display: flex;
+        gap: 6px;
+        margin-top: 6px;
+      }
+      .btn-row button {
+        margin-top: 0;
+        font-size: 11px;
+        padding: 6px 8px;
+      }
       .mapping-row {
         border-top: 1px solid #27272a;
         padding: 8px 0;
@@ -110,8 +132,17 @@
       <div class="card">
         <div class="title">One-Click Preparation</div>
         <div id="context-summary" class="muted" style="margin-bottom: 6px"></div>
+        <div id="jd-details" class="muted" style="margin-bottom: 6px"></div>
         <div id="prep-status" class="muted">Open a job posting or application form and click below.</div>
         <button id="prepare-btn">Analyze &amp; Prepare Application</button>
+        <div class="btn-row">
+          <button id="retry-extract-btn" class="secondary">Retry Extraction</button>
+          <button id="toggle-jd-btn" class="secondary">View / Paste JD</button>
+        </div>
+        <div id="manual-jd-box" style="display: none; margin-top: 6px">
+          <textarea id="manual-jd-input" rows="5" placeholder="Paste or edit full job description..."></textarea>
+          <button id="prepare-manual-jd-btn" class="secondary">Prepare with This JD</button>
+        </div>
         <button id="save-ctx-btn" class="secondary">Save JD Context for Next Page</button>
         <button id="cancel-btn" class="secondary" style="display: none">Cancel Preparation</button>
         <div id="prep-error" class="error"></div>

@@ -23,6 +23,7 @@ from app.schemas.automation import (
 from app.schemas.job import JobAnalysisResponse, JobCreate, JobResponse
 from app.services.context_service import MIN_JD_LENGTH, ContextService
 from app.services.form_mapping_service import FormMappingService
+from app.services.jd_extraction_service import JdExtractionService
 from app.services.job_analysis_service import JobAnalysisService
 from app.services.job_service import JobService
 from app.services.resume_tailoring_service import ResumeTailoringService
@@ -84,7 +85,8 @@ class PreparationService:
                 prep.progress_json = {"step": new_status.value, "steps_completed": completed}
                 db.commit()
 
-            # 1. EXTRACTING -> determine context source (CURRENT_PAGE vs PREVIOUS_JOB_PAGE vs SAVED_JOB vs PROFILE_ONLY)
+            # 1. EXTRACTING -> determine context source
+            # (CURRENT_PAGE vs PREVIOUS_JOB_PAGE vs SAVED_JOB vs PROFILE_ONLY)
             _advance(PreparationStatus.EXTRACTING)
             jd_text = payload.extracted_page_content.job_description.strip()
             has_current_jd = len(jd_text) >= MIN_JD_LENGTH
@@ -96,18 +98,26 @@ class PreparationService:
             context_confidence = 0.0
 
             if has_current_jd:
+                normalized_fields, ai_enriched = await JdExtractionService.enrich_if_needed(
+                    db, user_id, payload.extracted_page_content
+                )
                 job = JobService.create_job(
                     db,
                     user_id,
                     JobCreate(
                         job_url=payload.page_url,
-                        application_url=payload.page_url,
-                        title=payload.extracted_page_content.job_title
+                        application_url=payload.extracted_page_content.application_url
+                        or payload.page_url,
+                        title=normalized_fields.get("job_title")
+                        or payload.extracted_page_content.job_title
                         or payload.page_title
                         or "Untitled Role",
-                        company=payload.extracted_page_content.company_name,
-                        location=payload.extracted_page_content.location,
-                        employment_type=payload.extracted_page_content.employment_type,
+                        company=normalized_fields.get("company_name")
+                        or payload.extracted_page_content.company_name,
+                        location=normalized_fields.get("location")
+                        or payload.extracted_page_content.location,
+                        employment_type=normalized_fields.get("employment_type")
+                        or payload.extracted_page_content.employment_type,
                         description=jd_text,
                         extraction_source=payload.extracted_page_content.extraction_source,
                         extraction_confidence=payload.extracted_page_content.extraction_confidence,
@@ -118,6 +128,13 @@ class PreparationService:
                 has_jd = True
                 context_confidence = payload.extracted_page_content.extraction_confidence
             else:
+                normalized_fields = {
+                    "responsibilities": list(payload.extracted_page_content.responsibilities),
+                    "required_skills": list(payload.extracted_page_content.required_skills),
+                    "preferred_skills": list(payload.extracted_page_content.preferred_skills),
+                    "qualifications": list(payload.extracted_page_content.qualifications),
+                }
+                ai_enriched = False
                 resolved = ContextService.resolve_context(
                     db,
                     user_id=user_id,
@@ -199,11 +216,67 @@ class PreparationService:
                 if m.status in ("NEEDS_USER_INPUT", "USER_ACTION_REQUIRED")
             ]
 
+            # Separate 5 status concepts cleanly
+            if not has_jd:
+                jd_status = (
+                    "LOW_CONFIDENCE"
+                    if payload.extracted_page_content.jd_status == "LOW_CONFIDENCE"
+                    else "NOT_FOUND"
+                )
+            elif context_source in (ContextSource.PREVIOUS_JOB_PAGE, ContextSource.SAVED_JOB):
+                jd_status = "RECOVERED"
+            elif payload.extracted_page_content.jd_status in (
+                "EXTRACTED",
+                "PARTIAL",
+                "LOW_CONFIDENCE",
+            ):
+                jd_status = payload.extracted_page_content.jd_status
+            else:
+                jd_status = "EXTRACTED" if len(jd_text) >= 150 else "PARTIAL"
+
+            analysis_status = "COMPLETED" if analysis_dict is not None else "SKIPPED_NO_JD"
+
+            ready_mappings = [m for m in mappings if m.status == "READY"]
+            if not payload.application_fields:
+                form_status = "NOT_DETECTED"
+            elif ready_mappings and not missing_info:
+                form_status = "READY_TO_AUTOFILL"
+            elif ready_mappings:
+                form_status = "MAPPING_REQUIRED"
+            else:
+                form_status = "DETECTED"
+
+            if not has_jd:
+                prep_status = "PROFILE_ONLY"
+            elif missing_info or jd_status in ("PARTIAL", "LOW_CONFIDENCE"):
+                prep_status = "REVIEW_REQUIRED"
+            else:
+                prep_status = "PREPARED"
+
+            jd_quality = {
+                "completeness_score": payload.extracted_page_content.completeness_score,
+                "confidence_score": context_confidence,
+                "source_reliability": payload.extracted_page_content.source_reliability,
+                "extraction_source": payload.extracted_page_content.extraction_source,
+                "extraction_strategy": payload.extracted_page_content.extraction_strategy,
+                "extraction_timestamp": payload.extracted_page_content.extraction_timestamp,
+                "original_source_url": payload.extracted_page_content.original_source_url
+                or payload.page_url,
+                "ai_enriched": ai_enriched,
+                "field_evidence": payload.extracted_page_content.field_evidence,
+                "normalized_fields": normalized_fields,
+            }
+
             prep.result_json = {
                 "context_source": context_source.value,
                 "preparation_mode": preparation_mode.value,
                 "has_jd": has_jd,
                 "context_confidence": context_confidence,
+                "jd_status": jd_status,
+                "jd_quality": jd_quality,
+                "analysis_status": analysis_status,
+                "prep_status": prep_status,
+                "form_status": form_status,
                 "job": job_dict,
                 "analysis": analysis_dict,
                 "tailored_resume": tailored_dict,
@@ -347,6 +420,11 @@ class PreparationService:
             ),
             has_jd=bool(res.get("has_jd", False)),
             context_confidence=float(res.get("context_confidence", 0.0)),
+            jd_status=res.get("jd_status", "NOT_FOUND"),
+            jd_quality=res.get("jd_quality", {}),
+            analysis_status=res.get("analysis_status", "PENDING"),
+            prep_status=res.get("prep_status", "READY_TO_PREPARE"),
+            form_status=res.get("form_status", "NOT_DETECTED"),
             progress_json=prep.progress_json or {},
             job=res.get("job"),
             analysis=res.get("analysis"),

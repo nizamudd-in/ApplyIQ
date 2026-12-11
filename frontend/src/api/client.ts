@@ -508,4 +508,117 @@ export const api = {
     }),
   deleteApplication: (id: string) =>
     request<void>(`/applications/${id}`, { method: "DELETE" }),
+
+  getDiscoveryPreferences: () =>
+    request<JobSearchPreference>("/discovery/preferences"),
+  updateDiscoveryPreferences: (body: JobSearchPreferencePayload) =>
+    request<JobSearchPreference>("/discovery/preferences", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  expandDiscoveryQueries: (body: {
+    primary_role: string;
+    experience_level: ExperienceLevel;
+    employment_type: EmploymentType;
+    work_mode: WorkMode;
+    excluded_terms: string[];
+    custom_terms: string[];
+  }) =>
+    request<QueryExpansionResponse>("/discovery/expand-queries", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  searchDiscoveryJobs: (body: DiscoverySearchRequest) =>
+    request<DiscoverySearchResponse>("/discovery/search", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  saveDiscoveredJob: (body: {
+    title: string;
+    company: string;
+    location: string;
+    employment_type: string;
+    description: string;
+    source_url: string;
+    providers: DiscoveryProviderName[];
+  }) =>
+    request<JobItem>("/discovery/save", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 };
+
+export type ExperienceLevel = "any" | "internship" | "entry" | "mid" | "senior";
+export type EmploymentType = "any" | "full_time" | "part_time" | "contract" | "internship";
+export type WorkMode = "any" | "remote" | "hybrid" | "onsite";
+export type DiscoveryProviderName = "jobspy" | "firecrawl";
+
+export interface JobSearchPreferencePayload {
+  primary_role: string;
+  location: string;
+  experience_level: ExperienceLevel;
+  employment_type: EmploymentType;
+  work_mode: WorkMode;
+  excluded_terms: string[];
+  custom_terms: string[];
+  enabled_providers: DiscoveryProviderName[];
+  jobspy_sites: string[];
+  results_per_provider: number;
+}
+
+export interface JobSearchPreference extends JobSearchPreferencePayload {
+  id: string | null;
+  updated_at: string | null;
+}
+
+export interface QueryExpansionResponse {
+  primary_role: string;
+  generated_terms: string[];
+  active_terms: string[];
+  excluded_terms: string[];
+}
+
+export interface DiscoverySearchRequest extends JobSearchPreferencePayload {
+  save_preferences?: boolean;
+  force_refresh?: boolean;
+  hours_old?: number;
+  page?: number;
+}
+
+export interface DiscoveredJobItem {
+  fingerprint: string;
+  external_job_id: string;
+  title: string;
+  company: string;
+  location: string;
+  employment_type: string;
+  work_mode: string;
+  experience_level: string;
+  description: string;
+  source_url: string;
+  canonical_url: string;
+  posted_at: string;
+  providers: DiscoveryProviderName[];
+  source_labels: string[];
+  provider_metadata: Record<string, unknown>;
+}
+
+export interface ProviderExecutionReport {
+  provider: DiscoveryProviderName;
+  status: "success" | "failed" | "skipped" | "cached";
+  result_count: number;
+  queries_executed: string[];
+  cached: boolean;
+  duration_ms: number;
+  error: string | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface DiscoverySearchResponse {
+  primary_role: string;
+  expanded_queries: string[];
+  total_results: number;
+  duplicates_removed: number;
+  jobs: DiscoveredJobItem[];
+  provider_reports: Record<string, ProviderExecutionReport>;
+}

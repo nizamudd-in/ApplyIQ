@@ -129,7 +129,7 @@ async function fetchWithRetry(
   throw new Error("Request failed after retries.");
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!isExtensionMessage(message)) return false;
 
   if (message.type === "GET_SESSION") {
@@ -170,6 +170,58 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       .catch((err) => {
         sendResponse({ ok: false, error: err instanceof Error ? err.message : "Login error" });
       });
+    return true;
+  }
+
+  if (message.type === "AUTO_SAVE_JD_CONTEXT") {
+    const { extraction } = message.payload;
+    const tabId = sender.tab?.id;
+    const tabKey = tabId !== undefined ? `tab_${tabId}` : "";
+    saveTabContext(tabId, {
+      contextId: "",
+      jobId: null,
+      jobTitle: extraction.job.job_title,
+      company: extraction.job.company_name,
+      sourceUrl: extraction.job.page_url,
+      hasJd: extraction.job.job_description.trim().length >= 35,
+      expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+    }).then(async () => {
+      try {
+        const res = await authenticatedFetch("/automation/contexts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            source_url: extraction.job.page_url,
+            application_url: extraction.job.application_url || extraction.job.page_url,
+            tab_key: tabKey,
+            job_title: extraction.job.job_title,
+            company: extraction.job.company_name,
+            location: extraction.job.location,
+            employment_type: extraction.job.employment_type,
+            job_description: extraction.job.job_description,
+            extraction_source: extraction.job.extraction_source,
+            extraction_confidence: extraction.job.extraction_confidence,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.has_jd) {
+            await saveTabContext(tabId, {
+              contextId: data.id,
+              jobId: data.job_id,
+              jobTitle: data.job_title,
+              company: data.company,
+              sourceUrl: data.source_url,
+              hasJd: data.has_jd,
+              expiresAt: new Date(data.expires_at).getTime(),
+            });
+          }
+        }
+      } catch {
+        // user may not be signed in yet; local tab context is still preserved
+      }
+      sendResponse({ ok: true });
+    });
     return true;
   }
 
@@ -254,9 +306,24 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
               company_name: extraction.job.company_name,
               location: extraction.job.location,
               employment_type: extraction.job.employment_type,
+              work_mode: extraction.job.work_mode,
+              salary: extraction.job.salary,
+              experience_requirements: extraction.job.experience_requirements,
+              application_url: extraction.job.application_url,
               job_description: extraction.job.job_description,
+              responsibilities: extraction.job.responsibilities,
+              required_skills: extraction.job.required_skills,
+              preferred_skills: extraction.job.preferred_skills,
+              qualifications: extraction.job.qualifications,
               extraction_source: extraction.job.extraction_source,
+              extraction_strategy: extraction.job.extraction_strategy,
               extraction_confidence: extraction.job.extraction_confidence,
+              completeness_score: extraction.job.completeness_score,
+              source_reliability: extraction.job.source_reliability,
+              jd_status: extraction.job.jd_status,
+              extraction_timestamp: extraction.job.extraction_timestamp,
+              original_source_url: extraction.job.original_source_url,
+              field_evidence: extraction.job.field_evidence,
             },
             application_fields: extraction.fields,
           }),

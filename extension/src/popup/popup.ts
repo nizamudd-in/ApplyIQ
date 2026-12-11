@@ -15,12 +15,18 @@ const workspaceBox = document.getElementById("workspace-box")!;
 const loginBtn = document.getElementById("login-btn")!;
 const logoutBtn = document.getElementById("logout-btn")!;
 const prepareBtn = document.getElementById("prepare-btn") as HTMLButtonElement;
+const retryExtractBtn = document.getElementById("retry-extract-btn") as HTMLButtonElement;
+const toggleJdBtn = document.getElementById("toggle-jd-btn") as HTMLButtonElement;
+const manualJdBox = document.getElementById("manual-jd-box")!;
+const manualJdInput = document.getElementById("manual-jd-input") as HTMLTextAreaElement;
+const prepareManualJdBtn = document.getElementById("prepare-manual-jd-btn") as HTMLButtonElement;
 const saveCtxBtn = document.getElementById("save-ctx-btn") as HTMLButtonElement;
 const cancelBtn = document.getElementById("cancel-btn") as HTMLButtonElement;
 const downloadResumeBtn = document.getElementById("download-resume-btn") as HTMLButtonElement;
 const autofillBtn = document.getElementById("autofill-btn") as HTMLButtonElement;
 const loginError = document.getElementById("login-error")!;
 const contextSummaryEl = document.getElementById("context-summary")!;
+const jdDetailsEl = document.getElementById("jd-details")!;
 const prepStatus = document.getElementById("prep-status")!;
 const prepError = document.getElementById("prep-error")!;
 const previewBox = document.getElementById("preview-box")!;
@@ -31,6 +37,7 @@ const autofillReportEl = document.getElementById("autofill-report")!;
 let currentPrepId: string | null = null;
 let currentResume: { id: string; version: number; format: "pdf" | "docx" } | null = null;
 let currentMappings: MappingPreview[] = [];
+let lastExtraction: PageExtractionResult | null = null;
 let cancelRequested = false;
 
 function renderSession(session: { userEmail: string } | null) {
@@ -80,7 +87,20 @@ function renderPreview(prep: {
   context_source?: string;
   preparation_mode?: string;
   has_jd?: boolean;
-  job?: { title?: string; company?: string } | null;
+  context_confidence?: number;
+  jd_status?: string;
+  prep_status?: string;
+  form_status?: string;
+  jd_quality?: {
+    completeness_score?: number;
+    confidence_score?: number;
+    extraction_source?: string;
+    normalized_fields?: {
+      responsibilities?: string[];
+      required_skills?: string[];
+    };
+  };
+  job?: { title?: string; company?: string; description?: string } | null;
   tailored_resume?: { id: string; version: number; has_docx: boolean; has_pdf?: boolean } | null;
   field_mappings: MappingPreview[];
 }) {
@@ -88,12 +108,60 @@ function renderPreview(prep: {
   currentMappings = prep.field_mappings;
   previewBox.style.display = "block";
 
-  const modeLabel = prep.preparation_mode === "JOB_SPECIFIC" ? "Job-Specific" : "Profile-Only";
-  const jdLabel = prep.has_jd ? "JD Found" : "No JD Found";
+  const jdStatus = prep.jd_status || (prep.has_jd ? "EXTRACTED" : "NOT_FOUND");
+  const prepSt = prep.prep_status || (prep.has_jd ? "PREPARED" : "PROFILE_ONLY");
+  const formSt = prep.form_status || "NOT_DETECTED";
+  const recovered =
+    prep.context_source === "PREVIOUS_JOB_PAGE" || prep.context_source === "SAVED_JOB";
   const jobLabel = prep.job?.title
     ? `${prep.job.title}${prep.job.company ? ` @ ${prep.job.company}` : ""}`
-    : "No specific job";
-  contextSummaryEl.innerHTML = `<div><strong>${jobLabel}</strong></div><div><span class="badge ${prep.has_jd ? "green" : "amber"}">${jdLabel}</span> <span class="badge">${prep.context_source || "PROFILE_ONLY"}</span> <span class="badge">${modeLabel}</span></div>`;
+    : lastExtraction?.job.job_title
+      ? `${lastExtraction.job.job_title}${lastExtraction.job.company_name ? ` @ ${lastExtraction.job.company_name}` : ""}`
+      : "No specific job";
+
+  const jdBadgeClass =
+    jdStatus === "EXTRACTED" || jdStatus === "RECOVERED" ? "green" : "amber";
+  const formBadgeClass = formSt === "READY_TO_AUTOFILL" ? "green" : "amber";
+
+  contextSummaryEl.innerHTML = `
+    <div><strong>${jobLabel}</strong></div>
+    <div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:4px;">
+      <span class="badge ${jdBadgeClass}">JD: ${jdStatus}</span>
+      <span class="badge">Prep: ${prepSt}</span>
+      <span class="badge ${formBadgeClass}">Form: ${formSt}</span>
+      ${recovered ? `<span class="badge green">Recovered from Previous Page</span>` : ""}
+    </div>
+  `;
+
+  const conf = Math.round(
+    ((prep.jd_quality?.confidence_score ?? prep.context_confidence ?? lastExtraction?.job.extraction_confidence ?? 0) * 100)
+  );
+  const comp = Math.round(
+    ((prep.jd_quality?.completeness_score ?? lastExtraction?.job.completeness_score ?? 0) * 100)
+  );
+  const src =
+    prep.jd_quality?.extraction_source ||
+    lastExtraction?.job.extraction_source ||
+    prep.context_source ||
+    "none";
+  const skills =
+    prep.jd_quality?.normalized_fields?.required_skills ||
+    lastExtraction?.job.required_skills ||
+    [];
+  const resps =
+    prep.jd_quality?.normalized_fields?.responsibilities ||
+    lastExtraction?.job.responsibilities ||
+    [];
+
+  jdDetailsEl.innerHTML = `
+    <div>Source: <strong>${src}</strong> · Confidence: <strong>${conf}%</strong> · Completeness: <strong>${comp}%</strong></div>
+    ${skills.length ? `<div>Skills: ${skills.slice(0, 6).join(", ")}</div>` : ""}
+    ${resps.length ? `<div>Responsibilities: ${resps.length} extracted</div>` : ""}
+  `;
+
+  if (prep.job?.description && !manualJdInput.value.trim()) {
+    manualJdInput.value = prep.job.description;
+  }
 
   if (prep.tailored_resume) {
     const fmt: "pdf" | "docx" = prep.tailored_resume.has_pdf ? "pdf" : "docx";
@@ -206,6 +274,139 @@ saveCtxBtn.addEventListener("click", async () => {
   }
 });
 
+async function extractActiveTab(): Promise<{ tabId: number; extracted: PageExtractionResult }> {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id) throw new Error("No active tab.");
+  if (tab.url && /^(chrome|edge|about):/i.test(tab.url)) {
+    throw new Error("Cannot scan browser internal pages. Open a job posting tab.");
+  }
+  await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    files: ["content-script.js"],
+  });
+  const extracted = await new Promise<PageExtractionResult>((resolve, reject) => {
+    chrome.tabs.sendMessage(tab.id!, { type: "EXTRACT_PAGE" }, (res) => {
+      if (res?.payload) resolve(res.payload);
+      else reject(new Error("Page extraction failed."));
+    });
+  });
+  lastExtraction = extracted;
+  if (extracted.job.job_description) {
+    manualJdInput.value = extracted.job.job_description;
+  }
+  const conf = Math.round(extracted.job.extraction_confidence * 100);
+  const comp = Math.round(extracted.job.completeness_score * 100);
+  jdDetailsEl.innerHTML = `<div>Source: <strong>${extracted.job.extraction_source}</strong> · JD: <strong>${extracted.job.jd_status}</strong> · Confidence: <strong>${conf}%</strong> · Completeness: <strong>${comp}%</strong></div>`;
+  return { tabId: tab.id, extracted };
+}
+
+async function runPreparation(extracted: PageExtractionResult, tabId: number) {
+  if (extracted.job.job_description.trim().length >= 50) {
+    await new Promise((resolve) => {
+      chrome.runtime.sendMessage(
+        { type: "SAVE_CONTEXT", payload: { extraction: extracted, tabId } },
+        resolve
+      );
+    });
+  }
+
+  prepStatus.textContent = "Starting preparation...";
+  const idempotencyKey = crypto.randomUUID();
+  const prepRes = await new Promise<{ ok: boolean; data?: { preparation_id: string }; error?: string }>(
+    (resolve) => {
+      chrome.runtime.sendMessage(
+        {
+          type: "PREPARE_APPLICATION",
+          payload: { extraction: extracted, idempotencyKey, tabId },
+        },
+        resolve
+      );
+    }
+  );
+  if (!prepRes.ok || !prepRes.data) throw new Error(prepRes.error || "Preparation failed");
+
+  const prepId = prepRes.data.preparation_id;
+  currentPrepId = prepId;
+  let completed = false;
+  let lastStatus = "CREATED";
+  for (let i = 0; i < 120; i++) {
+    if (cancelRequested) {
+      completed = true;
+      break;
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+    const statusRes = await new Promise<{ ok: boolean; data?: any; error?: string }>((resolve) => {
+      chrome.runtime.sendMessage(
+        { type: "GET_PREPARATION", payload: { preparationId: prepId } },
+        resolve
+      );
+    });
+    if (!statusRes.ok || !statusRes.data) throw new Error(statusRes.error || "Polling error");
+    const st = statusRes.data.status as string;
+    lastStatus = st;
+    prepStatus.textContent = `Status: ${st}`;
+    if (st === "READY_TO_AUTOFILL") {
+      renderPreview(statusRes.data);
+      completed = true;
+      break;
+    }
+    if (st === "FAILED" || st === "CANCELLED") {
+      throw new Error(statusRes.data.error_message || `Preparation ${st}`);
+    }
+  }
+  if (!completed) {
+    throw new Error(`Timed out waiting for preparation (last status: ${lastStatus}).`);
+  }
+}
+
+retryExtractBtn.addEventListener("click", async () => {
+  prepError.textContent = "";
+  prepStatus.textContent = "Retrying extraction...";
+  try {
+    const { extracted } = await extractActiveTab();
+    prepStatus.textContent = `Extracted (${extracted.job.jd_status}) via ${extracted.job.extraction_source}.`;
+  } catch (err) {
+    prepError.textContent = err instanceof Error ? err.message : "Retry extraction error";
+  }
+});
+
+toggleJdBtn.addEventListener("click", () => {
+  manualJdBox.style.display = manualJdBox.style.display === "none" ? "block" : "none";
+});
+
+prepareManualJdBtn.addEventListener("click", async () => {
+  prepError.textContent = "";
+  const manualText = manualJdInput.value.trim();
+  if (manualText.length < 35) {
+    prepError.textContent = "Please paste a valid job description (at least 35 characters).";
+    return;
+  }
+  cancelRequested = false;
+  prepareBtn.disabled = true;
+  cancelBtn.style.display = "block";
+  try {
+    const { tabId, extracted } = await extractActiveTab();
+    const overridden: PageExtractionResult = {
+      ...extracted,
+      job: {
+        ...extracted.job,
+        job_description: manualText,
+        extraction_source: "manual",
+        extraction_strategy: "manual:user_paste",
+        extraction_confidence: 0.95,
+        completeness_score: manualText.length >= 150 ? 0.9 : 0.6,
+        jd_status: manualText.length >= 150 ? "EXTRACTED" : "PARTIAL",
+      },
+    };
+    await runPreparation(overridden, tabId);
+  } catch (err) {
+    prepError.textContent = err instanceof Error ? err.message : "Manual JD preparation error";
+  } finally {
+    prepareBtn.disabled = false;
+    cancelBtn.style.display = "none";
+  }
+});
+
 prepareBtn.addEventListener("click", async () => {
   prepError.textContent = "";
   cancelRequested = false;
@@ -214,80 +415,8 @@ prepareBtn.addEventListener("click", async () => {
   prepStatus.textContent = "Extracting page...";
 
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab?.id) throw new Error("No active tab.");
-    if (tab.url && /^(chrome|edge|about):/i.test(tab.url)) {
-      throw new Error("Cannot scan browser internal pages. Open a job posting tab.");
-    }
-
-    await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      files: ["content-script.js"],
-    });
-
-    const extracted = await new Promise<PageExtractionResult>((resolve, reject) => {
-      chrome.tabs.sendMessage(tab.id!, { type: "EXTRACT_PAGE" }, (res) => {
-        if (res?.payload) resolve(res.payload);
-        else reject(new Error("Page extraction failed."));
-      });
-    });
-
-    if (extracted.job.job_description.trim().length >= 50) {
-      await new Promise((resolve) => {
-        chrome.runtime.sendMessage(
-          { type: "SAVE_CONTEXT", payload: { extraction: extracted, tabId: tab.id } },
-          resolve
-        );
-      });
-    }
-
-    prepStatus.textContent = "Starting preparation...";
-    const idempotencyKey = crypto.randomUUID();
-    const prepRes = await new Promise<{ ok: boolean; data?: { preparation_id: string }; error?: string }>(
-      (resolve) => {
-        chrome.runtime.sendMessage(
-          {
-            type: "PREPARE_APPLICATION",
-            payload: { extraction: extracted, idempotencyKey, tabId: tab.id },
-          },
-          resolve
-        );
-      }
-    );
-    if (!prepRes.ok || !prepRes.data) throw new Error(prepRes.error || "Preparation failed");
-
-    const prepId = prepRes.data.preparation_id;
-    currentPrepId = prepId;
-    let completed = false;
-    let lastStatus = "CREATED";
-    for (let i = 0; i < 120; i++) {
-      if (cancelRequested) {
-        completed = true;
-        break;
-      }
-      await new Promise((r) => setTimeout(r, 1000));
-      const statusRes = await new Promise<{ ok: boolean; data?: any; error?: string }>((resolve) => {
-        chrome.runtime.sendMessage(
-          { type: "GET_PREPARATION", payload: { preparationId: prepId } },
-          resolve
-        );
-      });
-      if (!statusRes.ok || !statusRes.data) throw new Error(statusRes.error || "Polling error");
-      const st = statusRes.data.status as string;
-      lastStatus = st;
-      prepStatus.textContent = `Status: ${st}`;
-      if (st === "READY_TO_AUTOFILL") {
-        renderPreview(statusRes.data);
-        completed = true;
-        break;
-      }
-      if (st === "FAILED" || st === "CANCELLED") {
-        throw new Error(statusRes.data.error_message || `Preparation ${st}`);
-      }
-    }
-    if (!completed) {
-      throw new Error(`Timed out waiting for preparation (last status: ${lastStatus}).`);
-    }
+    const { tabId, extracted } = await extractActiveTab();
+    await runPreparation(extracted, tabId);
   } catch (err) {
     prepError.textContent = err instanceof Error ? err.message : "Preparation error";
   } finally {

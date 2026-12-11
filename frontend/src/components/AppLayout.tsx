@@ -2,6 +2,7 @@ import { useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
   Briefcase,
+  Compass,
   FileText,
   LayoutDashboard,
   LogOut,
@@ -23,6 +24,7 @@ const navItems = [
   { to: "/profile", label: "My Profile", icon: User, active: true },
   { to: "/master-resume", label: "Master Resume", icon: FileText, active: true },
   { to: "/resume-studio", label: "Resume Studio", icon: Sparkles, active: true },
+  { to: "/find-jobs", label: "Find Jobs", icon: Compass, active: true },
   { to: "/job-analyzer", label: "Job Analyzer", icon: SearchCheck, active: true },
   { to: "/answers", label: "Application Answers", icon: MessageSquare, active: true },
   { to: "/tracker", label: "Job Tracker", icon: Briefcase, active: true },

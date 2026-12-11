@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppLayout } from "@/components/AppLayout";
 import { AISettingsPage } from "@/pages/AISettingsPage";
 import { AnswersPage } from "@/pages/AnswersPage";
+import { FindJobsPage } from "@/pages/FindJobsPage";
 import { JobAnalyzerPage } from "@/pages/JobAnalyzerPage";
 import { JobTrackerPage } from "@/pages/JobTrackerPage";
 import { LoginPage } from "@/pages/LoginPage";
@@ -50,6 +51,7 @@ export function App() {
             <Route path="profile" element={<ProfilePage />} />
             <Route path="master-resume" element={<MasterResumePage />} />
             <Route path="resume-studio" element={<ResumeStudioPage />} />
+            <Route path="find-jobs" element={<FindJobsPage />} />
             <Route path="job-analyzer" element={<JobAnalyzerPage />} />
             <Route path="answers" element={<AnswersPage />} />
             <Route path="tracker" element={<JobTrackerPage />} />

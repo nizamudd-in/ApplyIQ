@@ -19,6 +19,8 @@ from app.models import (  # noqa: F401
     Experience,
     Job,
     JobAnalysis,
+    JobDiscoveryCache,
+    JobSearchPreference,
     MasterResume,
     Preparation,
     Project,

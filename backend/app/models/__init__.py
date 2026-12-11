@@ -10,6 +10,7 @@ from app.models.automation import (
     PreparationMode,
     PreparationStatus,
 )
+from app.models.discovery import JobDiscoveryCache, JobSearchPreference
 from app.models.job import Job, JobAnalysis
 from app.models.profile import (
     CandidateFact,
@@ -41,6 +42,8 @@ __all__ = [
     "Experience",
     "Job",
     "JobAnalysis",
+    "JobDiscoveryCache",
+    "JobSearchPreference",
     "MasterResume",
     "Preparation",
     "PreparationMode",

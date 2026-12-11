@@ -22,6 +22,7 @@ export type ExtensionMessage =
       };
     }
   | { type: "SAVE_CONTEXT"; payload: { extraction: PageExtractionResult; tabId?: number } }
+  | { type: "AUTO_SAVE_JD_CONTEXT"; payload: { extraction: PageExtractionResult } }
   | {
       type: "RESOLVE_CONTEXT";
       payload: { url: string; tabId?: number; jobTitle?: string; company?: string };

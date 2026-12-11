@@ -4,17 +4,41 @@ import { performAutofill } from "./autofill-engine";
 import { detectFormFields } from "./form-detector";
 import { extractJobFromDocument } from "./page-extractor";
 
+function tryExpandCollapsedJd(doc: Document): void {
+  const expanders = Array.from(
+    doc.querySelectorAll(
+      'button[aria-expanded="false"], button.show-more-less-html__button, button[data-tracking-control-name*="show-more"]'
+    )
+  );
+  for (const btn of expanders.slice(0, 2)) {
+    const label = (btn.textContent || "").toLowerCase();
+    if (/show more|read more|see more|full description/i.test(label)) {
+      try {
+        (btn as HTMLElement).click();
+      } catch {
+        // ignore click errors
+      }
+    }
+  }
+}
+
 export function scanCurrentPage(
   doc: Document = document,
   url: string = window.location.href
 ): PageExtractionResult {
+  tryExpandCollapsedJd(doc);
   const job = extractJobFromDocument(doc, url);
   const fields = detectFormFields(doc, url);
   const warnings: string[] = [];
 
-  if (!job.job_description) {
+  if (job.jd_status === "NOT_FOUND") {
     warnings.push("Full job description was not detected on this page.");
+  } else if (job.jd_status === "PARTIAL") {
+    warnings.push("Only a partial job description was detected; you can review or paste the full JD.");
+  } else if (job.jd_status === "LOW_CONFIDENCE") {
+    warnings.push("Extracted page text has low JD confidence; verify before preparing.");
   }
+
   if (fields.some((f) => f.is_file_input)) {
     warnings.push("Resume file input detected; manual file attachment will be required.");
   }
@@ -28,18 +52,27 @@ export function attachSpaAndMutationObserver(
   let timer: ReturnType<typeof setTimeout> | null = null;
   let lastUrl = window.location.href;
   let lastFieldCount = detectFormFields(document).length;
+  let lastJdLen = 0;
 
   const scheduleScan = (force = false) => {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
       const currentUrl = window.location.href;
       const currentFields = detectFormFields(document).length;
-      if (force || currentUrl !== lastUrl || currentFields !== lastFieldCount) {
+      const scanned = scanCurrentPage(document, currentUrl);
+      const jdLen = scanned.job.job_description.length;
+      if (
+        force ||
+        currentUrl !== lastUrl ||
+        currentFields !== lastFieldCount ||
+        Math.abs(jdLen - lastJdLen) > 80
+      ) {
         lastUrl = currentUrl;
         lastFieldCount = currentFields;
-        onUpdate(scanCurrentPage(document, currentUrl));
+        lastJdLen = jdLen;
+        onUpdate(scanned);
       }
-    }, 250);
+    }, 300);
   };
 
   const origPush = history.pushState.bind(history);
@@ -75,18 +108,50 @@ export function attachSpaAndMutationObserver(
 const w = window as unknown as {
   __jobpilotListenerRegistered?: boolean;
   __jobpilotLatestScan?: PageExtractionResult;
+  __jobpilotLastAutoSavedUrl?: string;
 };
+
+function maybeAutoSaveJd(res: PageExtractionResult): void {
+  if (
+    typeof chrome === "undefined" ||
+    !chrome.runtime?.sendMessage ||
+    (res.job.jd_status !== "EXTRACTED" && res.job.jd_status !== "PARTIAL")
+  ) {
+    return;
+  }
+  if (w.__jobpilotLastAutoSavedUrl === res.job.page_url && res.job.job_description.length < 150) {
+    return;
+  }
+  w.__jobpilotLastAutoSavedUrl = res.job.page_url;
+  try {
+    chrome.runtime.sendMessage({
+      type: "AUTO_SAVE_JD_CONTEXT",
+      payload: { extraction: res },
+    });
+  } catch {
+    // ignore background wake errors
+  }
+}
+
 if (!w.__jobpilotListenerRegistered && typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
   w.__jobpilotListenerRegistered = true;
+  // Initial scan on load so JD pages are auto-saved before clicking Apply
+  const initial = scanCurrentPage();
+  w.__jobpilotLatestScan = initial;
+  maybeAutoSaveJd(initial);
+
   attachSpaAndMutationObserver((res) => {
     w.__jobpilotLatestScan = res;
+    maybeAutoSaveJd(res);
   });
+
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!isExtensionMessage(message)) return false;
 
     if (message.type === "EXTRACT_PAGE") {
       const result = scanCurrentPage();
       w.__jobpilotLatestScan = result;
+      maybeAutoSaveJd(result);
       sendResponse({ type: "PAGE_EXTRACTED", payload: result });
       return true;
     }

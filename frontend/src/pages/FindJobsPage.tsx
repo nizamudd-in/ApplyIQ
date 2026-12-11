@@ -1,0 +1,736 @@
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  BookmarkPlus,
+  CheckCircle2,
+  Compass,
+  ExternalLink,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+  X,
+  AlertTriangle,
+} from "lucide-react";
+import {
+  api,
+  type DiscoveredJobItem,
+  type DiscoveryProviderName,
+  type EmploymentType,
+  type ExperienceLevel,
+  type ProviderExecutionReport,
+  type WorkMode,
+} from "@/api/client";
+
+type ProviderFilter = "all" | "jobspy" | "firecrawl";
+
+function normalizeKey(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function mergeDiscoveredJobsClient(
+  lists: DiscoveredJobItem[][]
+): { jobs: DiscoveredJobItem[]; duplicatesRemoved: number } {
+  const merged: DiscoveredJobItem[] = [];
+  const byUrl = new Map<string, number>();
+  const byCtl = new Map<string, number>();
+  let duplicatesRemoved = 0;
+
+  for (const list of lists) {
+    for (const item of list) {
+      const canon = item.canonical_url || item.source_url;
+      const companyNorm = normalizeKey(item.company);
+      const titleNorm = normalizeKey(item.title);
+      const locNorm = normalizeKey(item.location);
+      const ctlKey =
+        companyNorm && titleNorm ? `${companyNorm}|${titleNorm}|${locNorm}` : "";
+
+      let existingIdx: number | undefined;
+      if (canon && byUrl.has(canon)) {
+        existingIdx = byUrl.get(canon);
+      } else if (ctlKey && byCtl.has(ctlKey)) {
+        existingIdx = byCtl.get(ctlKey);
+      }
+
+      if (existingIdx === undefined) {
+        const idx = merged.length;
+        merged.push({
+          ...item,
+          providers: [...item.providers],
+          source_labels: [...item.source_labels],
+          provider_metadata: { ...item.provider_metadata },
+        });
+        if (canon) byUrl.set(canon, idx);
+        if (ctlKey) byCtl.set(ctlKey, idx);
+        continue;
+      }
+
+      duplicatesRemoved += 1;
+      const existing = merged[existingIdx];
+      for (const p of item.providers) {
+        if (!existing.providers.includes(p)) existing.providers.push(p);
+      }
+      for (const lbl of item.source_labels) {
+        if (lbl && !existing.source_labels.includes(lbl)) {
+          existing.source_labels.push(lbl);
+        }
+      }
+      existing.provider_metadata = {
+        ...item.provider_metadata,
+        ...existing.provider_metadata,
+      };
+      if (item.description.length > existing.description.length) {
+        existing.description = item.description;
+      }
+    }
+  }
+
+  return { jobs: merged, duplicatesRemoved };
+}
+
+export function FindJobsPage() {
+  const navigate = useNavigate();
+
+  const [primaryRole, setPrimaryRole] = useState("AI Engineer");
+  const [location, setLocation] = useState("");
+  const [experienceLevel, setExperienceLevel] = useState<ExperienceLevel>("any");
+  const [employmentType, setEmploymentType] = useState<EmploymentType>("any");
+  const [workMode, setWorkMode] = useState<WorkMode>("any");
+  const [excludedTerms, setExcludedTerms] = useState<string[]>([]);
+  const [customTerms, setCustomTerms] = useState<string[]>([]);
+  const [newCustomTerm, setNewCustomTerm] = useState("");
+  const [enabledProviders, setEnabledProviders] = useState<DiscoveryProviderName[]>([
+    "jobspy",
+    "firecrawl",
+  ]);
+  const [generatedTerms, setGeneratedTerms] = useState<string[]>([]);
+  const [activeTerms, setActiveTerms] = useState<string[]>([]);
+
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
+  const [savingPrefs, setSavingPrefs] = useState(false);
+  const [prefsMessage, setPrefsMessage] = useState("");
+
+  // Independent provider state
+  const [loadingByProvider, setLoadingByProvider] = useState<
+    Record<DiscoveryProviderName, boolean>
+  >({ jobspy: false, firecrawl: false });
+  const [resultsByProvider, setResultsByProvider] = useState<
+    Record<DiscoveryProviderName, DiscoveredJobItem[]>
+  >({ jobspy: [], firecrawl: [] });
+  const [reportsByProvider, setReportsByProvider] = useState<
+    Partial<Record<DiscoveryProviderName, ProviderExecutionReport>>
+  >({});
+
+  const [activeFilter, setActiveFilter] = useState<ProviderFilter>("all");
+  const [savingJobKey, setSavingJobKey] = useState<string | null>(null);
+  const [savedJobIds, setSavedJobIds] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getDiscoveryPreferences()
+      .then((pref) => {
+        if (cancelled) return;
+        if (pref.primary_role) setPrimaryRole(pref.primary_role);
+        setLocation(pref.location || "");
+        setExperienceLevel(pref.experience_level || "any");
+        setEmploymentType(pref.employment_type || "any");
+        setWorkMode(pref.work_mode || "any");
+        setExcludedTerms(pref.excluded_terms || []);
+        setCustomTerms(pref.custom_terms || []);
+        if (pref.enabled_providers?.length) {
+          setEnabledProviders(pref.enabled_providers);
+        }
+        setPrefsLoaded(true);
+      })
+      .catch(() => {
+        if (!cancelled) setPrefsLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!prefsLoaded || !primaryRole.trim()) return;
+    const timer = setTimeout(() => {
+      api
+        .expandDiscoveryQueries({
+          primary_role: primaryRole,
+          experience_level: experienceLevel,
+          employment_type: employmentType,
+          work_mode: workMode,
+          excluded_terms: excludedTerms,
+          custom_terms: customTerms,
+        })
+        .then((res) => {
+          setGeneratedTerms(res.generated_terms);
+          setActiveTerms(res.active_terms);
+        })
+        .catch(() => {
+          // ignore preview error
+        });
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [
+    prefsLoaded,
+    primaryRole,
+    experienceLevel,
+    employmentType,
+    workMode,
+    excludedTerms,
+    customTerms,
+  ]);
+
+  function toggleProvider(prov: DiscoveryProviderName) {
+    setEnabledProviders((prev) =>
+      prev.includes(prov) ? prev.filter((p) => p !== prov) : [...prev, prov]
+    );
+  }
+
+  function handleExcludeTerm(term: string) {
+    setExcludedTerms((prev) => (prev.includes(term) ? prev : [...prev, term]));
+    setCustomTerms((prev) => prev.filter((t) => t.toLowerCase() !== term.toLowerCase()));
+  }
+
+  function handleAddCustomTerm() {
+    const clean = newCustomTerm.trim();
+    if (!clean) return;
+    setExcludedTerms((prev) => prev.filter((t) => t.toLowerCase() !== clean.toLowerCase()));
+    setCustomTerms((prev) =>
+      prev.some((t) => t.toLowerCase() === clean.toLowerCase()) ? prev : [...prev, clean]
+    );
+    setNewCustomTerm("");
+  }
+
+  async function handleSavePreferences() {
+    if (!primaryRole.trim()) return;
+    setSavingPrefs(true);
+    setPrefsMessage("");
+    try {
+      await api.updateDiscoveryPreferences({
+        primary_role: primaryRole.trim(),
+        location: location.trim(),
+        experience_level: experienceLevel,
+        employment_type: employmentType,
+        work_mode: workMode,
+        excluded_terms: excludedTerms,
+        custom_terms: customTerms,
+        enabled_providers: enabledProviders,
+        jobspy_sites: ["indeed", "linkedin", "google"],
+        results_per_provider: 15,
+      });
+      setPrefsMessage("Search preferences saved.");
+    } catch (err) {
+      setPrefsMessage(err instanceof Error ? err.message : "Failed to save preferences.");
+    } finally {
+      setSavingPrefs(false);
+    }
+  }
+
+  async function runSearch(forceRefresh = false) {
+    if (!primaryRole.trim() || enabledProviders.length === 0) return;
+
+    const basePayload = {
+      primary_role: primaryRole.trim(),
+      location: location.trim(),
+      experience_level: experienceLevel,
+      employment_type: employmentType,
+      work_mode: workMode,
+      excluded_terms: excludedTerms,
+      custom_terms: customTerms,
+      jobspy_sites: ["indeed", "linkedin", "google"],
+      results_per_provider: 15,
+      force_refresh: forceRefresh,
+      hours_old: 168,
+      page: 1,
+    };
+
+    // Save preferences once before launching concurrent provider searches
+    try {
+      await api.updateDiscoveryPreferences({
+        ...basePayload,
+        enabled_providers: enabledProviders,
+      });
+    } catch {
+      // non-fatal
+    }
+
+    const nextLoading: Record<DiscoveryProviderName, boolean> = {
+      jobspy: enabledProviders.includes("jobspy"),
+      firecrawl: enabledProviders.includes("firecrawl"),
+    };
+    setLoadingByProvider(nextLoading);
+    setResultsByProvider({ jobspy: [], firecrawl: [] });
+    setReportsByProvider({});
+
+    await Promise.allSettled(
+      enabledProviders.map(async (prov) => {
+        try {
+          const res = await api.searchDiscoveryJobs({
+            ...basePayload,
+            enabled_providers: [prov],
+            save_preferences: false,
+          });
+          setResultsByProvider((prev) => ({ ...prev, [prov]: res.jobs }));
+          const report = res.provider_reports[prov];
+          if (report) {
+            setReportsByProvider((prev) => ({ ...prev, [prov]: report }));
+          }
+        } catch (err) {
+          setReportsByProvider((prev) => ({
+            ...prev,
+            [prov]: {
+              provider: prov,
+              status: "failed",
+              result_count: 0,
+              queries_executed: [],
+              cached: false,
+              duration_ms: 0,
+              error: err instanceof Error ? err.message : `${prov} search failed`,
+              metadata: {},
+            },
+          }));
+        } finally {
+          setLoadingByProvider((prev) => ({ ...prev, [prov]: false }));
+        }
+      })
+    );
+  }
+
+  const { jobs: unifiedJobs, duplicatesRemoved } = useMemo(
+    () => mergeDiscoveredJobsClient([resultsByProvider.jobspy, resultsByProvider.firecrawl]),
+    [resultsByProvider]
+  );
+
+  const filteredJobs = useMemo(() => {
+    if (activeFilter === "all") return unifiedJobs;
+    return unifiedJobs.filter((j) => j.providers.includes(activeFilter));
+  }, [unifiedJobs, activeFilter]);
+
+  const jobspyCount = useMemo(
+    () => unifiedJobs.filter((j) => j.providers.includes("jobspy")).length,
+    [unifiedJobs]
+  );
+  const firecrawlCount = useMemo(
+    () => unifiedJobs.filter((j) => j.providers.includes("firecrawl")).length,
+    [unifiedJobs]
+  );
+
+  async function handleSaveJob(job: DiscoveredJobItem, thenNavigate?: "/resume-studio" | "/job-analyzer") {
+    setSavingJobKey(job.fingerprint);
+    try {
+      const saved = await api.saveDiscoveredJob({
+        title: job.title,
+        company: job.company,
+        location: job.location,
+        employment_type: job.employment_type,
+        description: job.description,
+        source_url: job.source_url,
+        providers: job.providers,
+      });
+      setSavedJobIds((prev) => ({ ...prev, [job.fingerprint]: saved.id }));
+      if (thenNavigate) {
+        navigate(thenNavigate);
+      }
+    } finally {
+      setSavingJobKey(null);
+    }
+  }
+
+  const anyLoading = loadingByProvider.jobspy || loadingByProvider.firecrawl;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold text-zinc-100 flex items-center gap-2">
+            <Compass className="h-5 w-5 text-sky-400" />
+            Find Jobs (JobSpy + Firecrawl)
+          </h1>
+          <p className="text-sm text-zinc-400 mt-1">
+            Enter one role and your preferences. JobSpy and Firecrawl search independently in
+            parallel using automatically expanded job titles.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleSavePreferences}
+          disabled={savingPrefs || !primaryRole.trim()}
+          className="px-3 py-1.5 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-xs font-medium text-zinc-200 disabled:opacity-50"
+        >
+          {savingPrefs ? "Saving..." : "Save Preferences"}
+        </button>
+      </div>
+
+      {prefsMessage && (
+        <div className="text-xs text-sky-300 bg-sky-500/10 border border-sky-500/30 rounded-md px-3 py-2">
+          {prefsMessage}
+        </div>
+      )}
+
+      {/* Search Configuration */}
+      <div className="rounded-lg border border-zinc-800 bg-[#0e1116] p-4 space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
+          <label className="block space-y-1 lg:col-span-2">
+            <span className="text-xs font-medium text-zinc-300">Primary Job Role</span>
+            <input
+              type="text"
+              value={primaryRole}
+              onChange={(e) => setPrimaryRole(e.target.value)}
+              placeholder="e.g. AI Engineer"
+              className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 focus:border-sky-500 focus:outline-none"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-zinc-300">Location</span>
+            <input
+              type="text"
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+              placeholder="e.g. Hyderabad or Remote"
+              className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 focus:border-sky-500 focus:outline-none"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-zinc-300">Experience Level</span>
+            <select
+              value={experienceLevel}
+              onChange={(e) => setExperienceLevel(e.target.value as ExperienceLevel)}
+              className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 focus:border-sky-500 focus:outline-none"
+            >
+              <option value="any">Any Level</option>
+              <option value="internship">Internship</option>
+              <option value="entry">Entry / Junior</option>
+              <option value="mid">Mid-Level</option>
+              <option value="senior">Senior</option>
+            </select>
+          </label>
+
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-zinc-300">Type</span>
+              <select
+                value={employmentType}
+                onChange={(e) => setEmploymentType(e.target.value as EmploymentType)}
+                className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-2 text-sm text-zinc-100 focus:border-sky-500 focus:outline-none"
+              >
+                <option value="any">Any</option>
+                <option value="full_time">Full-time</option>
+                <option value="internship">Internship</option>
+                <option value="contract">Contract</option>
+                <option value="part_time">Part-time</option>
+              </select>
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-zinc-300">Work Mode</span>
+              <select
+                value={workMode}
+                onChange={(e) => setWorkMode(e.target.value as WorkMode)}
+                className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-2 text-sm text-zinc-100 focus:border-sky-500 focus:outline-none"
+              >
+                <option value="any">Any</option>
+                <option value="remote">Remote</option>
+                <option value="hybrid">Hybrid</option>
+                <option value="onsite">Onsite</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        {/* Automatic Query Expansion */}
+        <div className="border-t border-zinc-800/80 pt-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-medium text-zinc-300">
+              Automatic Query Expansion ({activeTerms.length} active)
+            </span>
+            {excludedTerms.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setExcludedTerms([])}
+                className="text-xs text-sky-400 hover:underline"
+              >
+                Reset {excludedTerms.length} excluded
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {activeTerms.map((term) => (
+              <span
+                key={term}
+                className="inline-flex items-center gap-1 rounded-full bg-zinc-800/80 border border-zinc-700 px-2.5 py-1 text-xs text-zinc-200"
+              >
+                {term}
+                <button
+                  type="button"
+                  aria-label={`Exclude ${term}`}
+                  onClick={() => handleExcludeTerm(term)}
+                  className="text-zinc-400 hover:text-rose-400"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            ))}
+            {generatedTerms.length === 0 && (
+              <span className="text-xs text-zinc-500">Enter a role to generate variations.</span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <input
+              type="text"
+              value={newCustomTerm}
+              onChange={(e) => setNewCustomTerm(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleAddCustomTerm();
+                }
+              }}
+              placeholder="Optional: add custom variation"
+              className="rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none w-56"
+            />
+            <button
+              type="button"
+              onClick={handleAddCustomTerm}
+              className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-800"
+            >
+              <Plus className="h-3 w-3" /> Add Term
+            </button>
+          </div>
+        </div>
+
+        {/* Providers & Search CTA */}
+        <div className="border-t border-zinc-800/80 pt-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-4 text-xs text-zinc-300">
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={enabledProviders.includes("jobspy")}
+                onChange={() => toggleProvider("jobspy")}
+                className="rounded border-zinc-600 bg-zinc-900"
+              />
+              <span>JobSpy (Job Boards)</span>
+            </label>
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={enabledProviders.includes("firecrawl")}
+                onChange={() => toggleProvider("firecrawl")}
+                className="rounded border-zinc-600 bg-zinc-900"
+              />
+              <span>Firecrawl (Career Pages &amp; ATS)</span>
+            </label>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => runSearch(true)}
+              disabled={anyLoading || !primaryRole.trim() || enabledProviders.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Fresh Search
+            </button>
+            <button
+              type="button"
+              onClick={() => runSearch(false)}
+              disabled={anyLoading || !primaryRole.trim() || enabledProviders.length === 0}
+              className="inline-flex items-center gap-2 rounded-md bg-sky-600 hover:bg-sky-500 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+            >
+              {anyLoading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Search className="h-4 w-4" />
+              )}
+              Search Jobs
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Independent Provider Execution Status */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {(["jobspy", "firecrawl"] as DiscoveryProviderName[]).map((prov) => {
+          const isLoading = loadingByProvider[prov];
+          const report = reportsByProvider[prov];
+          const count = resultsByProvider[prov].length;
+          return (
+            <div
+              key={prov}
+              data-testid={`provider-status-${prov}`}
+              className="rounded-lg border border-zinc-800 bg-[#0e1116] px-4 py-3 flex items-start justify-between gap-3"
+            >
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-medium text-zinc-100 uppercase">{prov}</span>
+                  {isLoading && (
+                    <span className="inline-flex items-center gap-1 text-xs text-sky-400">
+                      <Loader2 className="h-3 w-3 animate-spin" /> Searching...
+                    </span>
+                  )}
+                  {!isLoading && report?.status === "success" && (
+                    <span className="text-xs text-emerald-400">
+                      {count} found ({report.duration_ms}ms)
+                    </span>
+                  )}
+                  {!isLoading && report?.status === "cached" && (
+                    <span className="text-xs text-sky-400">{count} cached</span>
+                  )}
+                  {!isLoading && report?.status === "failed" && (
+                    <span className="inline-flex items-center gap-1 text-xs text-amber-400">
+                      <AlertTriangle className="h-3 w-3" /> Failed
+                    </span>
+                  )}
+                </div>
+                {report?.error && (
+                  <p className="text-xs text-amber-300/90 mt-1">{report.error}</p>
+                )}
+              </div>
+              <span className="text-xs font-mono text-zinc-400">{count} raw</span>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Filter Tabs & Unified Results */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex rounded-md border border-zinc-800 bg-[#0e1116] p-1 gap-1">
+            {(
+              [
+                { id: "all", label: `All Jobs (${unifiedJobs.length})` },
+                { id: "jobspy", label: `JobSpy (${jobspyCount})` },
+                { id: "firecrawl", label: `Firecrawl (${firecrawlCount})` },
+              ] as { id: ProviderFilter; label: string }[]
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveFilter(tab.id)}
+                className={`px-3 py-1 rounded text-xs font-medium transition-colors ${
+                  activeFilter === tab.id
+                    ? "bg-sky-600 text-white"
+                    : "text-zinc-400 hover:text-zinc-100"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          {duplicatesRemoved > 0 && (
+            <span className="text-xs text-zinc-400">
+              {duplicatesRemoved} duplicate{duplicatesRemoved === 1 ? "" : "s"} merged across
+              sources
+            </span>
+          )}
+        </div>
+
+        {filteredJobs.length === 0 && !anyLoading && (
+          <div className="rounded-lg border border-zinc-800 bg-[#0e1116] p-8 text-center text-sm text-zinc-400">
+            No discovered jobs to display yet. Configure your role and click Search Jobs.
+          </div>
+        )}
+
+        <div className="space-y-3">
+          {filteredJobs.map((job) => {
+            const isSaved = Boolean(savedJobIds[job.fingerprint]);
+            const isSaving = savingJobKey === job.fingerprint;
+            return (
+              <div
+                key={job.fingerprint}
+                className="rounded-lg border border-zinc-800 bg-[#0e1116] p-4 space-y-2.5"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+                  <div>
+                    <h3 className="text-base font-semibold text-zinc-100">{job.title}</h3>
+                    <p className="text-sm text-zinc-300">
+                      {job.company || "Company not specified"}
+                      {job.location ? ` · ${job.location}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {job.providers.map((p) => (
+                      <span
+                        key={p}
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium uppercase ${
+                          p === "jobspy"
+                            ? "bg-indigo-500/15 text-indigo-300 border border-indigo-500/30"
+                            : "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                        }`}
+                      >
+                        {p}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                {job.description && (
+                  <p className="text-xs text-zinc-400 line-clamp-3 whitespace-pre-line">
+                    {job.description}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap gap-2 text-[11px] text-zinc-400">
+                    {job.source_labels.map((lbl) => (
+                      <span key={lbl} className="bg-zinc-900 border border-zinc-800 px-2 py-0.5 rounded">
+                        {lbl}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {job.source_url && (
+                      <a
+                        href={job.source_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-800"
+                      >
+                        Open Posting <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isSaving || isSaved}
+                      onClick={() => handleSaveJob(job)}
+                      className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-800 disabled:opacity-60"
+                    >
+                      {isSaved ? (
+                        <>
+                          <CheckCircle2 className="h-3 w-3 text-emerald-400" /> Saved
+                        </>
+                      ) : (
+                        <>
+                          <BookmarkPlus className="h-3 w-3" /> Save Job
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => handleSaveJob(job, "/resume-studio")}
+                      className="inline-flex items-center gap-1 rounded-md bg-sky-600 hover:bg-sky-500 px-2.5 py-1 text-xs font-medium text-white disabled:opacity-50"
+                    >
+                      <Sparkles className="h-3 w-3" /> Tailor PDF
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}

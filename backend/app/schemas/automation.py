@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -30,9 +30,24 @@ class ExtractedPageContentPayload(BaseModel):
     company_name: str = Field(default="", max_length=255)
     location: str = Field(default="", max_length=255)
     employment_type: str = Field(default="", max_length=80)
+    work_mode: str = Field(default="", max_length=80)
+    salary: str = Field(default="", max_length=120)
+    experience_requirements: str = Field(default="", max_length=255)
+    application_url: str = Field(default="", max_length=1024)
     job_description: str = Field(default="")
+    responsibilities: list[str] = Field(default_factory=list)
+    required_skills: list[str] = Field(default_factory=list)
+    preferred_skills: list[str] = Field(default_factory=list)
+    qualifications: list[str] = Field(default_factory=list)
     extraction_source: str = Field(default="extension_dom", max_length=64)
+    extraction_strategy: str = Field(default="", max_length=128)
     extraction_confidence: float = Field(default=0.8, ge=0.0, le=1.0)
+    completeness_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    source_reliability: float = Field(default=0.0, ge=0.0, le=1.0)
+    jd_status: str = Field(default="", max_length=32)
+    extraction_timestamp: str = Field(default="", max_length=64)
+    original_source_url: str = Field(default="", max_length=1024)
+    field_evidence: dict[str, str] = Field(default_factory=dict)
 
 
 class PrepareApplicationRequest(BaseModel):
@@ -114,6 +129,17 @@ class PreparationResponse(BaseModel):
     preparation_mode: PreparationMode = PreparationMode.PROFILE_ONLY
     has_jd: bool = False
     context_confidence: float = 0.0
+    jd_status: Literal["EXTRACTED", "PARTIAL", "RECOVERED", "NOT_FOUND", "LOW_CONFIDENCE"] = (
+        "NOT_FOUND"
+    )
+    jd_quality: dict[str, Any] = Field(default_factory=dict)
+    analysis_status: Literal["PENDING", "COMPLETED", "SKIPPED_NO_JD", "FAILED"] = "PENDING"
+    prep_status: Literal["READY_TO_PREPARE", "PROFILE_ONLY", "REVIEW_REQUIRED", "PREPARED"] = (
+        "READY_TO_PREPARE"
+    )
+    form_status: Literal["NOT_DETECTED", "DETECTED", "MAPPING_REQUIRED", "READY_TO_AUTOFILL"] = (
+        "NOT_DETECTED"
+    )
     progress_json: dict[str, Any]
     job: dict[str, Any] | None = None
     analysis: dict[str, Any] | None = None

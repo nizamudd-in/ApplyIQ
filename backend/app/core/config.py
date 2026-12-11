@@ -42,6 +42,18 @@ class Settings(BaseSettings):
     openrouter_answer_model: str = Field(default="", alias="OPENROUTER_ANSWER_MODEL")
     openrouter_mapping_model: str = Field(default="", alias="OPENROUTER_MAPPING_MODEL")
 
+    # Job Discovery (JobSpy + Firecrawl)
+    firecrawl_api_key: str = Field(default="", alias="FIRECRAWL_API_KEY")
+    firecrawl_base_url: str = Field(
+        default="https://api.firecrawl.dev/v2", alias="FIRECRAWL_BASE_URL"
+    )
+    discovery_timeout_seconds: float = Field(
+        default=30.0, ge=5.0, le=120.0, alias="DISCOVERY_TIMEOUT_SECONDS"
+    )
+    discovery_cache_ttl_seconds: int = Field(
+        default=900, ge=0, le=86400, alias="DISCOVERY_CACHE_TTL_SECONDS"
+    )
+
     max_upload_size_mb: int = Field(default=10, ge=1, alias="MAX_UPLOAD_SIZE_MB")
     file_storage_path: Path = Field(default=Path("./private_uploads"), alias="FILE_STORAGE_PATH")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
