@@ -533,6 +533,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  getLatestDiscoveryResults: () =>
+    request<DiscoverySearchResponse>("/discovery/latest"),
   saveDiscoveredJob: (body: {
     title: string;
     company: string;
@@ -601,6 +603,7 @@ export interface DiscoveredJobItem {
   providers: DiscoveryProviderName[];
   source_labels: string[];
   provider_metadata: Record<string, unknown>;
+  saved_job_id?: string | null;
 }
 
 export interface ProviderExecutionReport {
@@ -619,6 +622,7 @@ export interface DiscoverySearchResponse {
   expanded_queries: string[];
   total_results: number;
   duplicates_removed: number;
+  saved_count?: number;
   jobs: DiscoveredJobItem[];
   provider_reports: Record<string, ProviderExecutionReport>;
 }

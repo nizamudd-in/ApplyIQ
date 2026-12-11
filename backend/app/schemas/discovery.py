@@ -83,6 +83,7 @@ class DiscoveredJobItem(BaseModel):
     providers: list[DiscoveryProviderName] = Field(default_factory=list)
     source_labels: list[str] = Field(default_factory=list)
     provider_metadata: dict[str, Any] = Field(default_factory=dict)
+    saved_job_id: UUID | None = None
 
 
 class ProviderExecutionReport(BaseModel):
@@ -101,6 +102,7 @@ class DiscoverySearchResponse(BaseModel):
     expanded_queries: list[str]
     total_results: int
     duplicates_removed: int
+    saved_count: int = 0
     jobs: list[DiscoveredJobItem]
     provider_reports: dict[str, ProviderExecutionReport]
 

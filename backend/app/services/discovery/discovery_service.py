@@ -272,14 +272,78 @@ class DiscoveryService:
                         report=p_report,
                         ttl_seconds=settings.discovery_cache_ttl_seconds,
                     )
+                    # Also persist latest snapshot per provider (30 days) for UI reload
+                    DiscoveryService._write_cache(
+                        db,
+                        user_id=user_id,
+                        cache_key=f"latest:{prov}",
+                        provider=f"latest:{prov}",
+                        query_summary=f"{request.primary_role} | {request.location}",
+                        items=p_items,
+                        report=p_report,
+                        ttl_seconds=30 * 86400,
+                    )
 
         merged_jobs, duplicates_removed = merge_and_deduplicate_jobs(collected_items)
+
+        # Auto-save all discovered jobs into the user's Jobs table (deduplicated by normalized_url)
+        saved_count = 0
+        for item in merged_jobs:
+            try:
+                saved_job = DiscoveryService.save_discovered_job(
+                    db,
+                    user_id,
+                    SaveDiscoveredJobRequest(
+                        title=item.title,
+                        company=item.company,
+                        location=item.location,
+                        employment_type=item.employment_type,
+                        description=item.description,
+                        source_url=item.source_url,
+                        providers=item.providers,
+                    ),
+                )
+                item.saved_job_id = saved_job.id
+                saved_count += 1
+            except Exception:
+                # Non-fatal: never discard search results if a single save fails
+                pass
 
         return DiscoverySearchResponse(
             primary_role=request.primary_role.strip(),
             expanded_queries=expanded_queries,
             total_results=len(merged_jobs),
             duplicates_removed=duplicates_removed,
+            saved_count=saved_count,
+            jobs=merged_jobs,
+            provider_reports=reports,
+        )
+
+    @staticmethod
+    def get_latest_results(db: Session, user_id: UUID) -> DiscoverySearchResponse:
+        pref = DiscoveryService.get_preferences(db, user_id)
+        collected: list[DiscoveredJobItem] = []
+        reports: dict[str, ProviderExecutionReport] = {}
+
+        for prov in ("jobspy", "firecrawl"):
+            cached = DiscoveryService._read_cache(
+                db,
+                user_id=user_id,
+                cache_key=f"latest:{prov}",
+                provider=f"latest:{prov}",
+            )
+            if cached is not None:
+                c_items, c_report = cached
+                collected.extend(c_items)
+                reports[prov] = c_report
+
+        merged_jobs, duplicates_removed = merge_and_deduplicate_jobs(collected)
+        return DiscoverySearchResponse(
+            primary_role=pref.primary_role,
+            expanded_queries=[],
+            total_results=len(merged_jobs),
+            duplicates_removed=duplicates_removed,
+            saved_count=sum(1 for j in merged_jobs if j.saved_job_id is not None),
             jobs=merged_jobs,
             provider_reports=reports,
         )

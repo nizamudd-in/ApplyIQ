@@ -54,6 +54,14 @@ async def search_jobs(
     return await DiscoveryService.search_jobs(db, current_user.id, payload)
 
 
+@router.get("/latest", response_model=DiscoverySearchResponse)
+def get_latest_discovery_results(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> DiscoverySearchResponse:
+    return DiscoveryService.get_latest_results(db, current_user.id)
+
+
 @router.post("/save", response_model=JobResponse, status_code=status.HTTP_201_CREATED)
 def save_discovered_job(
     payload: SaveDiscoveredJobRequest,

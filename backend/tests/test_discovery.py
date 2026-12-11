@@ -121,11 +121,22 @@ def test_jobspy_only_search_and_caching(
     assert res.status_code == 200
     body = res.json()
     assert body["total_results"] == 1
+    assert body["saved_count"] == 1
+    assert body["jobs"][0]["saved_job_id"] is not None
     assert body["jobs"][0]["providers"] == ["jobspy"]
     assert body["jobs"][0]["external_job_id"] == "in-101"
     assert body["provider_reports"]["jobspy"]["status"] == "success"
     assert body["provider_reports"]["firecrawl"]["status"] == "skipped"
     assert len(calls) >= 1
+
+    # Verify results were auto-saved to /jobs and /discovery/latest
+    saved_jobs = client.get("/api/v1/jobs", headers=headers)
+    assert saved_jobs.status_code == 200
+    assert any(j["title"] == "AI Engineer" and j["company"] == "Acme AI" for j in saved_jobs.json())
+
+    latest = client.get("/api/v1/discovery/latest", headers=headers)
+    assert latest.status_code == 200
+    assert latest.json()["total_results"] == 1
 
     # Second identical search should hit cache
     prev_calls = len(calls)
@@ -359,7 +370,7 @@ def test_concurrent_execution_deduplication_and_partial_failure(
         },
     )
     assert save_res.status_code == 201
-    assert save_res.json()["extraction_source"] == "jobspy"
+    assert save_res.json()["extraction_source"] in ("jobspy", "jobspy+firecrawl")
 
 
 def test_empty_results_handled_cleanly(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

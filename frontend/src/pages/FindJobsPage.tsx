@@ -151,6 +151,31 @@ export function FindJobsPage() {
       .catch(() => {
         if (!cancelled) setPrefsLoaded(true);
       });
+
+    api
+      .getLatestDiscoveryResults?.()
+      .then((latest) => {
+        if (cancelled || !latest?.jobs?.length) return;
+        const byProv: Record<DiscoveryProviderName, DiscoveredJobItem[]> = {
+          jobspy: [],
+          firecrawl: [],
+        };
+        const savedMap: Record<string, string> = {};
+        for (const j of latest.jobs) {
+          if (j.providers.includes("jobspy")) byProv.jobspy.push(j);
+          if (j.providers.includes("firecrawl")) byProv.firecrawl.push(j);
+          if (j.saved_job_id) savedMap[j.fingerprint] = j.saved_job_id;
+        }
+        setResultsByProvider(byProv);
+        if (latest.provider_reports) setReportsByProvider(latest.provider_reports);
+        if (Object.keys(savedMap).length > 0) {
+          setSavedJobIds((prev) => ({ ...savedMap, ...prev }));
+        }
+      })
+      .catch(() => {
+        // ignore if no saved results yet
+      });
+
     return () => {
       cancelled = true;
     };
@@ -278,6 +303,13 @@ export function FindJobsPage() {
             save_preferences: false,
           });
           setResultsByProvider((prev) => ({ ...prev, [prov]: res.jobs }));
+          const autoSaved: Record<string, string> = {};
+          for (const j of res.jobs) {
+            if (j.saved_job_id) autoSaved[j.fingerprint] = j.saved_job_id;
+          }
+          if (Object.keys(autoSaved).length > 0) {
+            setSavedJobIds((prev) => ({ ...prev, ...autoSaved }));
+          }
           const report = res.provider_reports[prov];
           if (report) {
             setReportsByProvider((prev) => ({ ...prev, [prov]: report }));
@@ -643,7 +675,7 @@ export function FindJobsPage() {
 
         <div className="space-y-3">
           {filteredJobs.map((job) => {
-            const isSaved = Boolean(savedJobIds[job.fingerprint]);
+            const isSaved = Boolean(savedJobIds[job.fingerprint] || job.saved_job_id);
             const isSaving = savingJobKey === job.fingerprint;
             return (
               <div
