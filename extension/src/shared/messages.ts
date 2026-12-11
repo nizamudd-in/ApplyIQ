@@ -19,6 +19,7 @@ export type ExtensionMessage =
         idempotencyKey: string;
         tabId?: number;
         contextId?: string | null;
+        includeCoverLetter?: boolean;
       };
     }
   | { type: "SAVE_CONTEXT"; payload: { extraction: PageExtractionResult; tabId?: number } }
@@ -32,6 +33,10 @@ export type ExtensionMessage =
   | {
       type: "DOWNLOAD_RESUME";
       payload: { tailoredResumeId: string; version: number; format?: "pdf" | "docx" };
+    }
+  | {
+      type: "DOWNLOAD_COVER_LETTER";
+      payload: { preparationId: string };
     }
   | {
       type: "REPORT_AUTOFILL";

@@ -3,9 +3,22 @@ import type { PageExtractionResult } from "../shared/schemas";
 
 interface MappingPreview {
   field_id: string;
+  control_type?: string;
+  label?: string;
+  label_evidence?: string;
+  placeholder?: string;
+  name?: string;
+  dom_id?: string;
+  section_heading?: string;
+  nearby_text?: string;
+  semantic_field?: string;
+  normalized_key?: string;
   candidate_field: string;
   proposed_value: string;
+  confidence?: number;
+  confidence_label?: string;
   status: string;
+  mapping_status?: "MAPPED" | "NEEDS_REVIEW" | "UNMAPPED" | "UNSUPPORTED";
   reason: string;
 }
 
@@ -20,9 +33,15 @@ const toggleJdBtn = document.getElementById("toggle-jd-btn") as HTMLButtonElemen
 const manualJdBox = document.getElementById("manual-jd-box")!;
 const manualJdInput = document.getElementById("manual-jd-input") as HTMLTextAreaElement;
 const prepareManualJdBtn = document.getElementById("prepare-manual-jd-btn") as HTMLButtonElement;
+const includeCoverLetterEl = document.getElementById("include-cover-letter") as HTMLInputElement;
 const saveCtxBtn = document.getElementById("save-ctx-btn") as HTMLButtonElement;
 const cancelBtn = document.getElementById("cancel-btn") as HTMLButtonElement;
 const downloadResumeBtn = document.getElementById("download-resume-btn") as HTMLButtonElement;
+const coverLetterBox = document.getElementById("cover-letter-box")!;
+const coverLetterStatus = document.getElementById("cover-letter-status")!;
+const coverLetterPreview = document.getElementById("cover-letter-preview") as HTMLTextAreaElement;
+const copyCoverLetterBtn = document.getElementById("copy-cover-letter-btn") as HTMLButtonElement;
+const downloadCoverLetterBtn = document.getElementById("download-cover-letter-btn") as HTMLButtonElement;
 const autofillBtn = document.getElementById("autofill-btn") as HTMLButtonElement;
 const loginError = document.getElementById("login-error")!;
 const contextSummaryEl = document.getElementById("context-summary")!;
@@ -102,6 +121,11 @@ function renderPreview(prep: {
   };
   job?: { title?: string; company?: string; description?: string } | null;
   tailored_resume?: { id: string; version: number; has_docx: boolean; has_pdf?: boolean } | null;
+  cover_letter?: {
+    text: string;
+    has_pdf: boolean;
+    generated_reason?: string;
+  } | null;
   field_mappings: MappingPreview[];
 }) {
   currentPrepId = prep.preparation_id;
@@ -181,21 +205,86 @@ function renderPreview(prep: {
     downloadResumeBtn.style.display = "none";
   }
 
+  if (prep.cover_letter?.text) {
+    coverLetterBox.style.display = "block";
+    const reasonLabel =
+      prep.cover_letter.generated_reason === "form_detected"
+        ? "Detected on form"
+        : "User selected";
+    coverLetterStatus.innerHTML = `<span class="badge green">Cover Letter Ready</span> <span class="badge">${reasonLabel}</span>`;
+    coverLetterPreview.value = prep.cover_letter.text;
+    downloadCoverLetterBtn.style.display = prep.cover_letter.has_pdf ? "block" : "none";
+  } else {
+    coverLetterBox.style.display = "none";
+    coverLetterPreview.value = "";
+    downloadCoverLetterBtn.style.display = "none";
+  }
+
   mappingsList.innerHTML = "";
+  const manualOptions = [
+    "",
+    "first_name",
+    "last_name",
+    "full_name",
+    "email",
+    "phone",
+    "country_code",
+    "linkedin_url",
+    "github_url",
+    "portfolio_url",
+    "current_company",
+    "current_job_title",
+    "university",
+    "degree",
+    "skills",
+    "cover_letter",
+  ];
   for (const m of prep.field_mappings) {
     const row = document.createElement("div");
     row.className = "mapping-row";
-    const isReady = m.status === "READY";
+    const mStatus =
+      m.mapping_status ||
+      (m.status === "READY" ? "MAPPED" : m.status === "UNMAPPED" ? "UNMAPPED" : "NEEDS_REVIEW");
+    const isMapped = mStatus === "MAPPED";
+    const visibleLabel = m.label || "(No visible label)";
+    const controlType = m.control_type || "Input";
+    const mappedField = m.normalized_key || m.semantic_field || "UNMAPPED";
+    const evidence = m.label_evidence || "none";
+    const confLabel =
+      m.confidence_label ||
+      ((m.confidence ?? 0) >= 0.85 ? "High" : (m.confidence ?? 0) >= 0.55 ? "Medium" : "Low");
+
+    const esc = (s: string) =>
+      s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+    const unmappedDetails =
+      mStatus === "UNMAPPED" || mStatus === "NEEDS_REVIEW"
+        ? `<div class="muted" style="margin-top:3px">
+             ID: <code>${esc(m.field_id)}</code>${m.section_heading ? ` · Section: ${esc(m.section_heading)}` : ""}${m.nearby_text ? ` · Nearby: ${esc(m.nearby_text)}` : ""}
+           </div>
+           <div class="muted">Reason: ${esc(m.reason)}</div>
+           <div style="margin-top:4px;display:flex;gap:6px;align-items:center">
+             <span class="muted">Manual assign:</span>
+             <select data-manual-assign="${esc(m.field_id)}" style="background:#0b0d10;color:#f4f4f5;border:1px solid #27272a;border-radius:4px;padding:2px 4px;font-size:11px">
+               ${manualOptions.map((opt) => `<option value="${opt}">${opt || "-- Select field --"}</option>`).join("")}
+             </select>
+           </div>`
+        : `<div class="muted">${esc(m.reason)}</div>`;
+
+    const showValueInput = m.status === "READY" || mStatus === "NEEDS_REVIEW" || mStatus === "UNMAPPED";
     row.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <strong>${m.field_id}</strong>
-        <span class="badge ${isReady ? "green" : "amber"}">${m.status}</span>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+        <strong>${esc(visibleLabel)}</strong>
+        <span class="badge ${isMapped ? "green" : "amber"}">${mStatus}</span>
       </div>
-      <div class="muted">${m.reason}</div>
+      <div class="muted" style="margin-top:2px">
+        Control: ${esc(controlType)} · Mapped: <strong>${esc(mappedField)}</strong> · Evidence: ${esc(evidence)} · Confidence: ${esc(confLabel)}
+      </div>
+      ${unmappedDetails}
       ${
-        isReady
-          ? `<input type="text" data-field-id="${m.field_id}" value="${m.proposed_value.replace(/"/g, "&quot;")}" />
-             <label class="muted"><input type="checkbox" data-skip-id="${m.field_id}" /> Skip</label>`
+        showValueInput && m.status !== "USER_ACTION_REQUIRED"
+          ? `<input type="text" data-field-id="${esc(m.field_id)}" value="${esc(m.proposed_value || "")}" placeholder="${m.status === "READY" ? "" : "Enter value to fill (optional)"}" />
+             <label class="muted"><input type="checkbox" data-skip-id="${esc(m.field_id)}" ${m.status === "READY" ? "" : "checked"} /> Skip</label>`
           : ""
       }
     `;
@@ -213,6 +302,43 @@ cancelBtn.addEventListener("click", () => {
   }
   cancelBtn.style.display = "none";
   prepStatus.textContent = "Cancelled.";
+});
+
+copyCoverLetterBtn.addEventListener("click", async () => {
+  if (!coverLetterPreview.value) return;
+  try {
+    await navigator.clipboard.writeText(coverLetterPreview.value);
+    copyCoverLetterBtn.textContent = "Copied!";
+    setTimeout(() => {
+      copyCoverLetterBtn.textContent = "Copy Cover Letter";
+    }, 1500);
+  } catch {
+    prepError.textContent = "Could not copy cover letter to clipboard.";
+  }
+});
+
+downloadCoverLetterBtn.addEventListener("click", () => {
+  if (!currentPrepId) return;
+  chrome.runtime.sendMessage(
+    {
+      type: "DOWNLOAD_COVER_LETTER",
+      payload: { preparationId: currentPrepId },
+    },
+    (res) => {
+      if (!res?.ok || !res.data) {
+        prepError.textContent = res?.error || "Cover letter download failed";
+        return;
+      }
+      const bytes = new Uint8Array(res.data.bytes as number[]);
+      const blob = new Blob([bytes], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = res.data.filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+  );
 });
 
 downloadResumeBtn.addEventListener("click", () => {
@@ -317,7 +443,12 @@ async function runPreparation(extracted: PageExtractionResult, tabId: number) {
       chrome.runtime.sendMessage(
         {
           type: "PREPARE_APPLICATION",
-          payload: { extraction: extracted, idempotencyKey, tabId },
+          payload: {
+            extraction: extracted,
+            idempotencyKey,
+            tabId,
+            includeCoverLetter: includeCoverLetterEl.checked,
+          },
         },
         resolve
       );
@@ -434,11 +565,7 @@ autofillBtn.addEventListener("click", async () => {
   const needsInput: string[] = [];
 
   for (const m of currentMappings) {
-    if (m.status === "NEEDS_USER_INPUT") {
-      needsInput.push(m.field_id);
-      continue;
-    }
-    if (m.status !== "READY") continue;
+    if (m.status === "USER_ACTION_REQUIRED") continue;
 
     const inputEl = mappingsList.querySelector<HTMLInputElement>(
       `input[data-field-id="${m.field_id}"]`
@@ -446,10 +573,19 @@ autofillBtn.addEventListener("click", async () => {
     const skipEl = mappingsList.querySelector<HTMLInputElement>(
       `input[data-skip-id="${m.field_id}"]`
     );
+    const val = inputEl?.value ?? m.proposed_value;
+    const isSkipped = Boolean(skipEl?.checked);
+
+    if (m.status === "NEEDS_USER_INPUT" && (!val || isSkipped)) {
+      needsInput.push(m.field_id);
+      continue;
+    }
+    if (!val && m.status !== "READY") continue;
+
     approved.push({
       field_id: m.field_id,
-      value: inputEl?.value ?? m.proposed_value,
-      skip: Boolean(skipEl?.checked),
+      value: val,
+      skip: isSkipped,
     });
   }
 

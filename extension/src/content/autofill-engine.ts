@@ -37,24 +37,15 @@ function setNativeValue(
 function findControl(
   doc: Document,
   fieldId: string
-): HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null {
+): HTMLElement | null {
+  const escaped = fieldId.replace(/["\\]/g, "\\$&");
+  const byStamped = doc.querySelector<HTMLElement>(`[data-jobpilot-field-id="${escaped}"]`);
+  if (byStamped) return byStamped;
+
   const byId = doc.getElementById(fieldId);
-  if (
-    byId instanceof HTMLInputElement ||
-    byId instanceof HTMLTextAreaElement ||
-    byId instanceof HTMLSelectElement
-  ) {
-    return byId;
-  }
-  const byName = doc.querySelector(`[name="${fieldId.replace(/["\\]/g, "\\$&")}"]`);
-  if (
-    byName instanceof HTMLInputElement ||
-    byName instanceof HTMLTextAreaElement ||
-    byName instanceof HTMLSelectElement
-  ) {
-    return byName;
-  }
-  return null;
+  if (byId) return byId;
+
+  return doc.querySelector<HTMLElement>(`[name="${escaped}"]`);
 }
 
 export function performAutofill(
@@ -74,8 +65,27 @@ export function performAutofill(
     }
 
     const control = findControl(doc, item.field_id);
-    if (!control || control.disabled) {
+    if (!control || (control as HTMLInputElement).disabled) {
       failed.push(item.field_id);
+      continue;
+    }
+
+    // Handle custom dropdowns separately without selecting arbitrary options
+    if (
+      !(control instanceof HTMLInputElement) &&
+      !(control instanceof HTMLTextAreaElement) &&
+      !(control instanceof HTMLSelectElement)
+    ) {
+      const targetLower = item.value.toLowerCase();
+      const optionEl = Array.from(
+        control.querySelectorAll<HTMLElement>("[role='option'], option, li, lyte-drop-item")
+      ).find((o) => (o.textContent?.trim() || "").toLowerCase() === targetLower);
+      if (!optionEl) {
+        skipped.push(item.field_id);
+        continue;
+      }
+      optionEl.click();
+      filled.push(item.field_id);
       continue;
     }
 

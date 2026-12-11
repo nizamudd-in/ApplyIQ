@@ -134,6 +134,10 @@
         <div id="context-summary" class="muted" style="margin-bottom: 6px"></div>
         <div id="jd-details" class="muted" style="margin-bottom: 6px"></div>
         <div id="prep-status" class="muted">Open a job posting or application form and click below.</div>
+        <label class="muted" style="display:flex;align-items:center;gap:6px;margin-top:8px;cursor:pointer">
+          <input id="include-cover-letter" type="checkbox" />
+          <span>Also generate Cover Letter (auto if form has one)</span>
+        </label>
         <button id="prepare-btn">Analyze &amp; Prepare Application</button>
         <div class="btn-row">
           <button id="retry-extract-btn" class="secondary">Retry Extraction</button>
@@ -154,6 +158,14 @@
         <button id="download-resume-btn" class="secondary" style="display: none; margin-bottom: 10px">
           Download Tailored Resume (DOCX)
         </button>
+        <div id="cover-letter-box" style="display: none; margin-bottom: 10px">
+          <div id="cover-letter-status" class="muted" style="margin-bottom: 4px"></div>
+          <textarea id="cover-letter-preview" rows="4" readonly></textarea>
+          <div class="btn-row">
+            <button id="copy-cover-letter-btn" class="secondary">Copy Cover Letter</button>
+            <button id="download-cover-letter-btn" class="secondary" style="display: none">Download Cover Letter (PDF)</button>
+          </div>
+        </div>
         <div id="mappings-list"></div>
         <button id="autofill-btn">Confirm &amp; Autofill Supported Fields</button>
         <div id="autofill-report" class="muted" style="margin-top: 8px"></div>

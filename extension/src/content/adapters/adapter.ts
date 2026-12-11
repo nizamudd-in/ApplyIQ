@@ -175,6 +175,13 @@ const workdayAdapter: PlatformAdapter = {
       extraction_strategy: "adapter:workday",
     };
   },
+  extractFieldLabel: (el) => {
+    const row = el.closest('[data-automation-id^="formField"], [data-automation-id*="field"]');
+    if (!row) return null;
+    const lbl = row.querySelector('label, [data-automation-id*="label"], [class*="label"]');
+    const text = lbl?.textContent?.replace(/\*/g, "").trim();
+    return text || null;
+  },
 };
 
 const linkedinAdapter: PlatformAdapter = {

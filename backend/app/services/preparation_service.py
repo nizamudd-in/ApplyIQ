@@ -22,6 +22,7 @@ from app.schemas.automation import (
 )
 from app.schemas.job import JobAnalysisResponse, JobCreate, JobResponse
 from app.services.context_service import MIN_JD_LENGTH, ContextService
+from app.services.cover_letter_service import CoverLetterService
 from app.services.form_mapping_service import FormMappingService
 from app.services.jd_extraction_service import JdExtractionService
 from app.services.job_analysis_service import JobAnalysisService
@@ -196,14 +197,38 @@ class PreparationService:
                 analysis_dict = None
                 tailored_dict = None
 
-            # 4. GENERATING_ANSWERS & 5. MAPPING_FIELDS
+            # 4. GENERATING_ANSWERS (including Cover Letter when form has it or user selected it)
             _advance(PreparationStatus.GENERATING_ANSWERS)
+            has_cover_letter_field = any(
+                FormMappingService.classify_field_semantics(f)
+                in ("cover_letter", "cover_letter_file")
+                for f in payload.application_fields
+            )
+            user_wants_cover_letter = bool(
+                payload.user_preferences.get("include_cover_letter", False)
+            )
+            cover_letter_dict: dict | None = None
+            if has_cover_letter_field or user_wants_cover_letter:
+                cover_letter_dict = await CoverLetterService.generate_cover_letter(
+                    db,
+                    user_id=user_id,
+                    preparation_id=preparation_id,
+                    job=job,
+                    reason="form_detected" if has_cover_letter_field else "user_selected",
+                )
+
+            # 5. MAPPING_FIELDS
             _advance(PreparationStatus.MAPPING_FIELDS)
             mappings = await FormMappingService.map_fields(
                 db,
                 user_id=user_id,
                 fields=payload.application_fields,
                 job_id=job.id if job else None,
+                cover_letter_text=cover_letter_dict.get("text") if cover_letter_dict else None,
+                cover_letter_fact_ids=(
+                    cover_letter_dict.get("supporting_fact_ids") if cover_letter_dict else None
+                ),
+                cover_letter_has_pdf=bool(cover_letter_dict and cover_letter_dict.get("has_pdf")),
             )
 
             missing_info = [
@@ -280,6 +305,7 @@ class PreparationService:
                 "job": job_dict,
                 "analysis": analysis_dict,
                 "tailored_resume": tailored_dict,
+                "cover_letter": cover_letter_dict,
                 "field_mappings": [m.model_dump(mode="json") for m in mappings],
                 "missing_information": missing_info,
             }
@@ -429,6 +455,7 @@ class PreparationService:
             job=res.get("job"),
             analysis=res.get("analysis"),
             tailored_resume=res.get("tailored_resume"),
+            cover_letter=res.get("cover_letter"),
             answers=res.get("answers", []),
             field_mappings=res.get("field_mappings", []),
             missing_information=res.get("missing_information", []),

@@ -1,9 +1,12 @@
+from pathlib import Path
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.rate_limit import limit_ai_requests
 from app.models.user import User
@@ -131,3 +134,31 @@ def record_autofill_result(
     db: Session = Depends(get_db),
 ) -> PreparationResponse:
     return PreparationService.record_autofill_result(db, current_user.id, preparation_id, payload)
+
+
+@router.get("/preparations/{preparation_id}/cover-letter/download")
+def download_cover_letter_pdf(
+    preparation_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    prep = PreparationService.get_preparation(db, current_user.id, preparation_id)
+    cl = prep.cover_letter or {}
+    pdf_key = cl.get("pdf_storage_key")
+    if not pdf_key:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Cover letter PDF is not available for this preparation.",
+        )
+    base_dir = Path(get_settings().file_storage_path).resolve()
+    target = (base_dir / str(pdf_key)).resolve()
+    if not target.is_relative_to(base_dir) or not target.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Cover letter PDF file not found.",
+        )
+    return FileResponse(
+        path=target,
+        media_type="application/pdf",
+        filename="cover_letter.pdf",
+    )

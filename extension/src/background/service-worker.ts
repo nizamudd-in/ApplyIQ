@@ -288,7 +288,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === "PREPARE_APPLICATION") {
-    const { extraction, idempotencyKey, tabId, contextId } = message.payload;
+    const { extraction, idempotencyKey, tabId, contextId, includeCoverLetter } = message.payload;
     const tabKey = tabId !== undefined ? `tab_${tabId}` : "";
     getTabContext(tabId)
       .then((localCtx) =>
@@ -326,6 +326,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               field_evidence: extraction.job.field_evidence,
             },
             application_fields: extraction.fields,
+            user_preferences: {
+              include_cover_letter: Boolean(includeCoverLetter),
+            },
           }),
         })
       )
@@ -364,6 +367,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .then((data) => sendResponse({ ok: true, data }))
       .catch((err) =>
         sendResponse({ ok: false, error: err instanceof Error ? err.message : "Cancel error" })
+      );
+    return true;
+  }
+
+  if (message.type === "DOWNLOAD_COVER_LETTER") {
+    authenticatedFetch(
+      `/automation/preparations/${message.payload.preparationId}/cover-letter/download`
+    )
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`Download failed (${res.status})`);
+        const buf = await res.arrayBuffer();
+        const bytes = Array.from(new Uint8Array(buf));
+        return { bytes, filename: "cover_letter.pdf" };
+      })
+      .then((data) => sendResponse({ ok: true, data }))
+      .catch((err) =>
+        sendResponse({ ok: false, error: err instanceof Error ? err.message : "Download error" })
       );
     return true;
   }

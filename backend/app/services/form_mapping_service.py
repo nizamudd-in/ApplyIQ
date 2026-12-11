@@ -1,13 +1,16 @@
 import re
+from typing import Literal
 from uuid import UUID
 
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.profile import CandidateProfile, Education, Experience
+from app.models.profile import CandidateProfile, Education, Experience, Skill
 from app.models.user import VerificationStatus
 from app.schemas.automation import ApplicationFieldMetadata, FieldMappingItem
 from app.services.answer_generation_service import AnswerGenerationService
+from app.services.openrouter_service import OpenRouterService
 
 GENERATED_ID_RE = re.compile(
     r"^(rec-form_[\w-]+|inputid|ember\d+|mui-\d+|:r[a-z0-9]+:|field-\d+|[0-9a-f]{8}-[0-9a-f-]{27,})$",
@@ -31,8 +34,14 @@ SEMANTIC_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("github_url", re.compile(r"\b(github(\s*url|\s*profile)?)\b", re.I)),
     ("website_url", re.compile(r"\b(portfolio|personal\s*website|website\s*url)\b", re.I)),
     (
+        "previous_company",
+        re.compile(
+            r"\b(previous\s*company|prior\s*company|former\s*employer|past\s*company)\b", re.I
+        ),
+    ),
+    (
         "current_company",
-        re.compile(r"\b(current\s*company|current\s*employer|present\s*company)\b", re.I),
+        re.compile(r"\b(current\s*company|current\s*employer|present\s*company|employer)\b", re.I),
     ),
     (
         "current_job_title",
@@ -41,9 +50,75 @@ SEMANTIC_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("university", re.compile(r"\b(university|school|college|institution)\b", re.I)),
     ("degree", re.compile(r"\b(degree|qualification)\b", re.I)),
     ("field_of_study", re.compile(r"\b(major|field\s*of\s*study|discipline)\b", re.I)),
-    ("location", re.compile(r"\b(location|city|current\s*address)\b", re.I)),
-    ("cover_letter", re.compile(r"\b(cover\s*letter)\b", re.I)),
+    (
+        "graduation_year",
+        re.compile(r"\b(graduation\s*year|grad\s*year|year\s*of\s*passing)\b", re.I),
+    ),
+    ("education", re.compile(r"\b(education|academic\s*background)\b", re.I)),
+    ("skills", re.compile(r"\b(skills|technical\s*skills|key\s*skills|skill\s*set)\b", re.I)),
+    (
+        "experience_years",
+        re.compile(r"\b(years\s*of\s*experience|total\s*experience|work\s*experience)\b", re.I),
+    ),
+    ("postal_code", re.compile(r"\b(postal\s*code|zip\s*code|pin\s*code|zip)\b", re.I)),
+    ("city", re.compile(r"\b(city|town)\b", re.I)),
+    ("state", re.compile(r"\b(state|province|region)\b", re.I)),
+    ("country", re.compile(r"\b(country|nation)\b", re.I)),
+    (
+        "address",
+        re.compile(r"\b(street\s*address|current\s*address|mailing\s*address|address)\b", re.I),
+    ),
+    ("location", re.compile(r"\b(location)\b", re.I)),
+    (
+        "cover_letter",
+        re.compile(r"\b(cover\s*letter|motivation\s*letter|letter\s*of\s*interest)\b", re.I),
+    ),
 )
+
+NORMALIZED_KEY_ALIAS: dict[str, str] = {
+    "phone_country_code": "country_code",
+    "website_url": "portfolio_url",
+    "resume_file": "resume_attachment",
+    "cover_letter_file": "cover_letter",
+}
+
+
+class AmbiguousFieldClassification(BaseModel):
+    normalized_key: str = "UNMAPPED"
+    confidence: float = 0.0
+    reason: str = ""
+
+
+def _confidence_label(conf: float) -> Literal["High", "Medium", "Low"]:
+    if conf >= 0.85:
+        return "High"
+    if conf >= 0.55:
+        return "Medium"
+    return "Low"
+
+
+def _derive_mapping_status(
+    status: str, conf: float
+) -> Literal["MAPPED", "NEEDS_REVIEW", "UNMAPPED", "UNSUPPORTED"]:
+    if status == "UNMAPPED":
+        return "UNMAPPED"
+    if status in ("NEEDS_USER_INPUT", "USER_ACTION_REQUIRED") or conf < 0.75:
+        return "NEEDS_REVIEW"
+    return "MAPPED"
+
+
+def _with_evidence(field: ApplicationFieldMetadata, item: FieldMappingItem) -> FieldMappingItem:
+    item.control_type = field.control_type or field.type or field.tag
+    item.placeholder = field.placeholder
+    item.name = field.name
+    item.dom_id = field.id
+    item.section_heading = field.section_heading
+    item.nearby_text = field.nearby_text
+    item.normalized_key = NORMALIZED_KEY_ALIAS.get(item.semantic_field, item.semantic_field)
+    item.confidence_label = _confidence_label(item.confidence)
+    if item.mapping_status == "UNMAPPED":
+        item.mapping_status = _derive_mapping_status(item.status, item.confidence)
+    return item
 
 
 def _clean_semantic_text(field: ApplicationFieldMetadata) -> str:
@@ -73,14 +148,18 @@ def _split_phone(phone: str) -> tuple[str, str]:
 class FormMappingService:
     @staticmethod
     def classify_field_semantics(field: ApplicationFieldMetadata) -> str:
+        semantic_text = _clean_semantic_text(field)
         if field.is_file_input or field.type == "file":
+            if semantic_text and re.search(
+                r"\b(cover\s*letter|motivation\s*letter)\b", semantic_text, re.I
+            ):
+                return "cover_letter_file"
             return "resume_file"
         if field.group_role == "salutation":
             return "salutation"
         if field.group_role == "country_code":
             return "phone_country_code"
 
-        semantic_text = _clean_semantic_text(field)
         if not semantic_text:
             return "UNMAPPED"
 
@@ -108,6 +187,9 @@ class FormMappingService:
         user_id: UUID,
         fields: list[ApplicationFieldMetadata],
         job_id: UUID | None = None,
+        cover_letter_text: str | None = None,
+        cover_letter_fact_ids: list[str] | None = None,
+        cover_letter_has_pdf: bool = False,
     ) -> list[FieldMappingItem]:
         profile = db.scalar(select(CandidateProfile).where(CandidateProfile.user_id == user_id))
         edu = db.scalar(
@@ -118,13 +200,25 @@ class FormMappingService:
             )
             .order_by(Education.created_at.desc())
         )
-        exp = db.scalar(
-            select(Experience)
-            .where(
-                Experience.user_id == user_id,
-                Experience.verification_status == VerificationStatus.VERIFIED,
+        experiences = list(
+            db.scalars(
+                select(Experience)
+                .where(
+                    Experience.user_id == user_id,
+                    Experience.verification_status == VerificationStatus.VERIFIED,
+                )
+                .order_by(Experience.created_at.desc())
             )
-            .order_by(Experience.created_at.desc())
+        )
+        exp = experiences[0] if experiences else None
+        prev_exp = experiences[1] if len(experiences) > 1 else None
+        skills_list = list(
+            db.scalars(
+                select(Skill).where(
+                    Skill.user_id == user_id,
+                    Skill.verification_status == VerificationStatus.VERIFIED,
+                )
+            )
         )
         links = (profile.links_json or {}) if profile else {}
 
@@ -138,7 +232,31 @@ class FormMappingService:
             semantic = FormMappingService.classify_field_semantics(field)
             semantic_text = _clean_semantic_text(field)
 
-            # 1. File input -> user-driven attachment only
+            # 1. File inputs -> user-driven attachment only
+            if semantic == "cover_letter_file":
+                mappings.append(
+                    FieldMappingItem(
+                        field_id=field.field_id,
+                        label=field.label,
+                        label_evidence=field.label_evidence,
+                        semantic_field="cover_letter_file",
+                        candidate_field="cover_letter:file",
+                        proposed_value="",
+                        confidence=1.0,
+                        mapping_source="deterministic",
+                        reason=(
+                            "Cover letter PDF ready; download and attach manually."
+                            if cover_letter_has_pdf
+                            else "Browser security requires user-initiated cover letter attachment."
+                        ),
+                        status="USER_ACTION_REQUIRED",
+                        is_verified=False,
+                        source_fact_ids=list(cover_letter_fact_ids or []),
+                        requires_user_confirmation=True,
+                    )
+                )
+                continue
+
             if semantic == "resume_file":
                 mappings.append(
                     FieldMappingItem(
@@ -205,6 +323,8 @@ class FormMappingService:
                 profile=profile,
                 edu=edu,
                 exp=exp,
+                prev_exp=prev_exp,
+                skills_list=skills_list,
                 links=links,
                 has_separate_country_code=has_separate_country_code,
             )
@@ -229,7 +349,28 @@ class FormMappingService:
                 )
                 continue
 
-            # 5. Open-ended application questions (cover_letter, textarea, or question label)
+            # 5. Cover letter text field -> use generated fact-grounded cover letter when available
+            if semantic == "cover_letter" and cover_letter_text:
+                mappings.append(
+                    FieldMappingItem(
+                        field_id=field.field_id,
+                        label=field.label,
+                        label_evidence=field.label_evidence,
+                        semantic_field="cover_letter",
+                        candidate_field="cover_letter:text",
+                        proposed_value=cover_letter_text,
+                        confidence=0.9,
+                        mapping_source="cover_letter_generator",
+                        reason="Tailored cover letter generated from verified candidate facts.",
+                        status="READY",
+                        is_verified=bool(cover_letter_fact_ids),
+                        source_fact_ids=list(cover_letter_fact_ids or []),
+                        requires_user_confirmation=True,
+                    )
+                )
+                continue
+
+            # 6. Open-ended application questions (textarea or question label)
             if (
                 semantic == "cover_letter"
                 or field.tag == "textarea"
@@ -265,25 +406,87 @@ class FormMappingService:
                 )
                 continue
 
-            # 6. Unknown / ambiguous -> UNMAPPED (never guess from generated DOM IDs)
+            # 6. Unknown / ambiguous -> optional AI-assisted classification (NEEDS_REVIEW), else UNMAPPED
+            ai_item = await FormMappingService._ai_classify_ambiguous_field(
+                db, user_id=user_id, field=field
+            )
+            if ai_item is not None:
+                mappings.append(_with_evidence(field, ai_item))
+                continue
+
             mappings.append(
-                FieldMappingItem(
-                    field_id=field.field_id,
-                    label=field.label,
-                    label_evidence=field.label_evidence,
-                    semantic_field="UNMAPPED",
-                    candidate_field="UNMAPPED",
-                    proposed_value="",
-                    confidence=0.0,
-                    mapping_source="none",
-                    reason="No deterministic or evidence-backed mapping found.",
-                    status="UNMAPPED",
-                    is_verified=False,
-                    requires_user_confirmation=True,
+                _with_evidence(
+                    field,
+                    FieldMappingItem(
+                        field_id=field.field_id,
+                        label=field.label,
+                        label_evidence=field.label_evidence,
+                        semantic_field="UNMAPPED",
+                        candidate_field="UNMAPPED",
+                        proposed_value="",
+                        confidence=0.0,
+                        mapping_source="none",
+                        reason=(
+                            "No deterministic or evidence-backed mapping found "
+                            f"(evidence: {field.label_evidence or 'none'})."
+                        ),
+                        status="UNMAPPED",
+                        mapping_status="UNMAPPED",
+                        is_verified=False,
+                        requires_user_confirmation=True,
+                    ),
                 )
             )
 
-        return mappings
+        return [_with_evidence(f, m) for f, m in zip(fields, mappings, strict=False)]
+
+    @staticmethod
+    async def _ai_classify_ambiguous_field(
+        db: Session, *, user_id: UUID, field: ApplicationFieldMetadata
+    ) -> FieldMappingItem | None:
+        hint = " ".join(p for p in (field.label, field.placeholder, field.nearby_text) if p).strip()
+        if not hint:
+            return None
+        try:
+            ai_res = await OpenRouterService.complete_structured(
+                db=db,
+                user_id=user_id,
+                task="mapping",
+                system_prompt=(
+                    "Classify a job application form field into one normalized key "
+                    "(first_name, last_name, full_name, email, phone, country_code, "
+                    "address, city, state, country, postal_code, linkedin_url, github_url, "
+                    "portfolio_url, current_company, current_job_title, education, degree, "
+                    "university, graduation_year, skills, experience_years, cover_letter, or UNMAPPED). "
+                    "Never guess from generated IDs."
+                ),
+                user_prompt=(
+                    f"Label: {field.label}\nPlaceholder: {field.placeholder}\n"
+                    f"Section: {field.section_heading}\nNearby text: {field.nearby_text}\n"
+                    f"Control type: {field.control_type or field.type}"
+                ),
+                response_schema=AmbiguousFieldClassification,
+            )
+            if ai_res.normalized_key != "UNMAPPED" and ai_res.confidence >= 0.55:
+                return FieldMappingItem(
+                    field_id=field.field_id,
+                    label=field.label,
+                    label_evidence=field.label_evidence,
+                    semantic_field=ai_res.normalized_key,
+                    candidate_field=f"ai_suggested:{ai_res.normalized_key}",
+                    proposed_value="",
+                    confidence=min(0.8, ai_res.confidence),
+                    mapping_source="ai_assisted",
+                    reason=ai_res.reason
+                    or "AI-suggested semantic classification; review required.",
+                    status="NEEDS_USER_INPUT",
+                    mapping_status="NEEDS_REVIEW",
+                    is_verified=False,
+                    requires_user_confirmation=True,
+                )
+        except Exception:
+            return None
+        return None
 
     @staticmethod
     def _resolve_semantic_value(
@@ -292,6 +495,8 @@ class FormMappingService:
         profile: CandidateProfile | None,
         edu: Education | None,
         exp: Experience | None,
+        prev_exp: Experience | None = None,
+        skills_list: list[Skill] | None = None,
         links: dict,
         has_separate_country_code: bool,
     ) -> tuple[str, str, list[str], str] | None:
@@ -324,6 +529,69 @@ class FormMappingService:
                 profile.location if profile else "",
                 [],
                 "Mapped to location.",
+            )
+        if semantic in ("city", "state", "country", "address"):
+            loc = profile.location if profile else ""
+            parts = [p.strip() for p in loc.split(",") if p.strip()]
+            val = ""
+            if semantic == "city" and parts:
+                val = parts[0]
+            elif semantic == "state" and len(parts) >= 2:
+                val = parts[1]
+            elif semantic == "country" and len(parts) >= 3:
+                val = parts[-1]
+            elif semantic == "address":
+                val = loc
+            return (
+                f"profile.{semantic}",
+                val,
+                [],
+                f"Mapped to {semantic} from candidate location.",
+            )
+        if semantic == "postal_code":
+            return ("profile.postal_code", "", [], "Postal code requires user input.")
+        if semantic == "previous_company":
+            fids = [str(x) for x in (prev_exp.source_fact_ids or [])] if prev_exp else []
+            return (
+                "experience.previous_organization",
+                prev_exp.organization if prev_exp else "",
+                fids,
+                "Mapped to previous verified employer.",
+            )
+        if semantic == "skills":
+            sk_names = [s.name for s in (skills_list or []) if s.name]
+            sk_fids = [str(x) for s in (skills_list or []) for x in (s.source_fact_ids or [])]
+            return (
+                "profile.skills",
+                ", ".join(sk_names[:12]),
+                sk_fids,
+                "Mapped to verified candidate skills.",
+            )
+        if semantic == "graduation_year":
+            fids = [str(x) for x in (edu.source_fact_ids or [])] if edu else []
+            grad = edu.graduation_date if edu else ""
+            year = grad[:4] if grad and len(grad) >= 4 and grad[:4].isdigit() else grad
+            return (
+                "education.graduation_year",
+                year,
+                fids,
+                "Mapped to verified graduation year.",
+            )
+        if semantic == "education":
+            fids = [str(x) for x in (edu.source_fact_ids or [])] if edu else []
+            summary_edu = f"{edu.degree} — {edu.institution}".strip(" —") if edu else ""
+            return (
+                "education.summary",
+                summary_edu,
+                fids,
+                "Mapped to verified education.",
+            )
+        if semantic == "experience_years":
+            return (
+                "profile.experience_years",
+                "",
+                [],
+                "Years of experience requires confirmation.",
             )
         if semantic == "linkedin_url":
             return (

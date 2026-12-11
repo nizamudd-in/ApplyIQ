@@ -11,13 +11,18 @@ class ApplicationFieldMetadata(BaseModel):
     field_id: str = Field(min_length=1, max_length=255)
     tag: str = Field(default="input", max_length=32)
     type: str = Field(default="text", max_length=32)
+    control_type: str = Field(default="", max_length=64)
     label: str = Field(default="", max_length=500)
     label_evidence: str = Field(default="", max_length=64)
     name: str = Field(default="", max_length=255)
     id: str = Field(default="", max_length=255)
     placeholder: str = Field(default="", max_length=500)
     autocomplete: str = Field(default="", max_length=128)
+    section_heading: str = Field(default="", max_length=255)
+    nearby_text: str = Field(default="", max_length=500)
     required: bool = False
+    is_visible: bool = True
+    is_enabled: bool = True
     has_existing_value: bool = False
     group_id: str | None = None
     group_role: str | None = None
@@ -107,15 +112,24 @@ class MapFieldsRequest(BaseModel):
 
 class FieldMappingItem(BaseModel):
     field_id: str
+    control_type: str = ""
     label: str = ""
     label_evidence: str = ""
+    placeholder: str = ""
+    name: str = ""
+    dom_id: str = ""
+    section_heading: str = ""
+    nearby_text: str = ""
     semantic_field: str = "UNMAPPED"
+    normalized_key: str = "UNMAPPED"
     candidate_field: str
     proposed_value: str
     confidence: float
+    confidence_label: Literal["High", "Medium", "Low"] = "Low"
     mapping_source: str
     reason: str
     status: str  # READY | NEEDS_USER_INPUT | USER_ACTION_REQUIRED | UNMAPPED
+    mapping_status: Literal["MAPPED", "NEEDS_REVIEW", "UNMAPPED", "UNSUPPORTED"] = "UNMAPPED"
     is_verified: bool = False
     source_fact_ids: list[str] = Field(default_factory=list)
     requires_user_confirmation: bool = True
@@ -144,6 +158,7 @@ class PreparationResponse(BaseModel):
     job: dict[str, Any] | None = None
     analysis: dict[str, Any] | None = None
     tailored_resume: dict[str, Any] | None = None
+    cover_letter: dict[str, Any] | None = None
     answers: list[dict[str, Any]] = Field(default_factory=list)
     field_mappings: list[dict[str, Any]] = Field(default_factory=list)
     missing_information: list[dict[str, Any]] = Field(default_factory=list)

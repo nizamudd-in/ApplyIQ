@@ -41,13 +41,18 @@ export interface DetectedField {
   field_id: string;
   tag: "input" | "textarea" | "select" | "custom_select";
   type: string;
+  control_type?: string;
   label: string;
   label_evidence: string;
   name: string;
   id: string;
   placeholder: string;
   autocomplete: string;
+  section_heading?: string;
+  nearby_text?: string;
   required: boolean;
+  is_visible?: boolean;
+  is_enabled?: boolean;
   has_existing_value?: boolean;
   group_id?: string;
   group_role?: "salutation" | "country_code" | "primary";
