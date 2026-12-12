@@ -13,16 +13,16 @@ export function Badge({
   className?: string;
 }) {
   const styles: Record<BadgeVariant, string> = {
-    verified: "bg-[#4CAF50] text-[#000000] border-[#000000]",
-    unverified: "bg-[#FF9800] text-[#000000] border-[#000000]",
-    rejected: "bg-[#FF5252] text-[#000000] border-[#000000]",
-    neutral: "bg-[#FFEB3B] text-[#000000] border-[#000000]",
+    verified: "bg-[#E7F2E8] text-[#1F5127] border-[#C6DFC9]",
+    unverified: "bg-[#FDF0DC] text-[#7A4800] border-[#EED0A2]",
+    rejected: "bg-[#FCE8E7] text-[#9E2A27] border-[#E7B5B3]",
+    neutral: "bg-[#F3ECE4] text-[#2C1E16] border-[#E6DDD3]",
   };
 
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-none border-[3px] px-2.5 py-0.5 text-xs font-bold shadow-[2px_2px_0_#000000]",
+        "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold",
         styles[variant],
         className
       )}

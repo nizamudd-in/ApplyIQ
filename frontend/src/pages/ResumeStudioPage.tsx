@@ -75,9 +75,9 @@ export function ResumeStudioPage() {
 
   return (
     <div className="space-y-8">
-      <div className="border-b border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] pb-5">
-        <h1 className="text-2xl font-semibold tracking-tight text-[#000000]">Resume Studio</h1>
-        <p className="text-sm text-[#1F1F1F] mt-1">
+      <div className="border-b border border-[#E6DDD3] shadow-[0_12px_32px_rgba(44,30,22,0.05)] pb-5">
+        <h1 className="text-2xl font-semibold tracking-tight text-[#2C1E16]">Resume Studio</h1>
+        <p className="text-sm text-[#5C4D44] mt-1">
           Generate job-specific or general-purpose ATS resumes using Jake&apos;s LaTeX template,
           strictly grounded in verified candidate facts.
         </p>
@@ -86,19 +86,19 @@ export function ResumeStudioPage() {
       {error && (
         <div
           role="alert"
-          className="rounded-none border-[3px] border-[#000000] bg-[#FF5252] px-4 py-3 text-sm text-[#000000]"
+          className="rounded-2xl border border-[#E6DDD3] bg-[#FCE8E7] px-4 py-3 text-sm text-[#2C1E16]"
         >
           {error}
         </div>
       )}
 
-      <section className="rounded-none border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] bg-[#FFFFFF] p-5 space-y-4">
+      <section className="rounded-[28px] border border-[#E6DDD3] shadow-[0_12px_32px_rgba(44,30,22,0.05)] bg-[#FFFFFF] p-5 space-y-4">
         <div className="flex flex-wrap items-center gap-3">
           <select
             aria-label="Select saved job"
             value={selectedJobId}
             onChange={(e) => setSelectedJobId(e.target.value)}
-            className="h-9 flex-1 min-w-[220px] rounded-none border-[3px] border-[#000000] bg-[#FFFBEB] px-3 text-sm text-[#000000] focus:border-[#000000] focus:outline-4 focus:outline-[#000000] focus:outline-none"
+            className="h-9 flex-1 min-w-[220px] rounded-2xl border border-[#E6DDD3] bg-[#FAF7F2] px-3 text-sm text-[#2C1E16] focus:border-[#2C1E16] focus:outline-none focus:ring-2 focus:ring-[#2C1E16]/15 focus:outline-none"
           >
             <option value="">General-purpose (or paste JD below)...</option>
             {jobs.map((j) => (
@@ -112,7 +112,7 @@ export function ResumeStudioPage() {
             aria-label="Select resume template"
             value={template}
             onChange={(e) => setTemplate(e.target.value)}
-            className="h-9 rounded-none border-[3px] border-[#000000] bg-[#FFFBEB] px-3 text-sm text-[#000000] focus:border-[#000000] focus:outline-4 focus:outline-[#000000] focus:outline-none"
+            className="h-9 rounded-2xl border border-[#E6DDD3] bg-[#FAF7F2] px-3 text-sm text-[#2C1E16] focus:border-[#2C1E16] focus:outline-none focus:ring-2 focus:ring-[#2C1E16]/15 focus:outline-none"
           >
             <option value="jakes_resume">Jake&apos;s Resume (LaTeX PDF)</option>
             <option value="ats_single_column">ATS Single Column (DOCX)</option>
@@ -133,17 +133,17 @@ export function ResumeStudioPage() {
             placeholder="Optional: paste a job description here to tailor for a specific role (leave blank for a general-purpose verified resume)..."
             value={customJd}
             onChange={(e) => setCustomJd(e.target.value)}
-            className="w-full rounded-none border-[3px] border-[#000000] bg-[#FFFBEB] p-3 text-xs text-[#000000] placeholder:text-[#1F1F1F] focus:border-[#000000] focus:outline-4 focus:outline-[#000000] focus:outline-none"
+            className="w-full rounded-2xl border border-[#E6DDD3] bg-[#FAF7F2] p-3 text-xs text-[#2C1E16] placeholder:text-[#5C4D44] focus:border-[#2C1E16] focus:outline-none focus:ring-2 focus:ring-[#2C1E16]/15 focus:outline-none"
           />
         )}
       </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <section className="rounded-none border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] bg-[#FFFFFF] p-5 space-y-3">
-          <h2 className="text-base font-medium text-[#000000]">
+        <section className="rounded-[28px] border border-[#E6DDD3] shadow-[0_12px_32px_rgba(44,30,22,0.05)] bg-[#FFFFFF] p-5 space-y-3">
+          <h2 className="text-base font-medium text-[#2C1E16]">
             Versions ({tailoredList.length})
           </h2>
-          <div className="divide-y divide-[#000000]">
+          <div className="divide-y divide-[#E6DDD3]">
             {tailoredList.map((item) => (
               <div key={item.id} className="py-2.5 flex items-center justify-between gap-2">
                 <button
@@ -152,17 +152,17 @@ export function ResumeStudioPage() {
                     setSelectedResume(item);
                     setTexSource(null);
                   }}
-                  className="flex-1 text-left hover:bg-[#FFFBEB]/50 rounded px-2 py-1 cursor-pointer min-w-0"
+                  className="flex-1 text-left hover:bg-[#FAF7F2]/50 rounded px-2 py-1 cursor-pointer min-w-0"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-[#000000]">
+                    <span className="text-sm font-medium text-[#2C1E16]">
                       v{item.version} ({item.template})
                     </span>
                     <Badge variant={item.has_pdf ? "verified" : "unverified"}>
                       {item.has_pdf ? "PDF Ready" : "DOCX"}
                     </Badge>
                   </div>
-                  <div className="text-xs text-[#1F1F1F] truncate mt-0.5">
+                  <div className="text-xs text-[#5C4D44] truncate mt-0.5">
                     {item.job_id ? `Job: ${item.job_id}` : "General-purpose"}
                   </div>
                 </button>
@@ -172,24 +172,24 @@ export function ResumeStudioPage() {
                   aria-label="Delete resume version"
                   onClick={() => deleteMutation.mutate(item.id)}
                 >
-                  <Trash2 className="h-3.5 w-3.5 text-[#1F1F1F] hover:text-[#000000]" />
+                  <Trash2 className="h-3.5 w-3.5 text-[#5C4D44] hover:text-[#2C1E16]" />
                 </Button>
               </div>
             ))}
           </div>
         </section>
 
-        <section className="lg:col-span-2 rounded-none border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] bg-[#FFFFFF] p-6 space-y-5">
+        <section className="lg:col-span-2 rounded-2xl border border-[#E6DDD3] shadow-[0_12px_32px_rgba(44,30,22,0.05)] bg-[#FFFFFF] p-6 space-y-5">
           {!active ? (
-            <div className="text-sm text-[#1F1F1F] py-8 text-center">
+            <div className="text-sm text-[#5C4D44] py-8 text-center">
               Click &ldquo;Generate Resume&rdquo; to compile your LaTeX PDF and preview verified
               claims.
             </div>
           ) : (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] pb-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border border-[#E6DDD3] shadow-[0_12px_32px_rgba(44,30,22,0.05)] pb-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-base font-medium text-[#000000]">
+                  <h2 className="text-base font-medium text-[#2C1E16]">
                     Resume v{active.version}
                   </h2>
                   <Badge variant="verified">
@@ -268,13 +268,13 @@ export function ResumeStudioPage() {
               </div>
 
               {active.validation_report_json?.latex_error && (
-                <div className="rounded border-[3px] border-[#000000] bg-[#FF9800] p-3 text-xs text-[#000000]">
+                <div className="rounded border border-[#E6DDD3] bg-[#FDF0DC] p-3 text-xs text-[#2C1E16]">
                   LaTeX compilation notice: {active.validation_report_json.latex_error}
                 </div>
               )}
 
               {texSource !== null && (
-                <pre className="max-h-72 overflow-y-auto rounded border-[3px] border-[#000000] bg-[#FFFBEB] p-3 text-xs font-mono text-[#1F1F1F]">
+                <pre className="max-h-72 overflow-y-auto rounded border border-[#E6DDD3] bg-[#FAF7F2] p-3 text-xs font-mono text-[#5C4D44]">
                   {texSource}
                 </pre>
               )}
@@ -284,7 +284,7 @@ export function ResumeStudioPage() {
                   <h3 className="text-xs font-medium text-[var(--label-2)]">
                     Summary
                   </h3>
-                  <p className="text-sm text-[#000000] mt-1">{active.content_json.summary}</p>
+                  <p className="text-sm text-[#2C1E16] mt-1">{active.content_json.summary}</p>
                 </div>
               )}
 
@@ -309,15 +309,15 @@ export function ResumeStudioPage() {
                     Experience
                   </h3>
                   {active.content_json.experiences.map((exp, i) => (
-                    <div key={i} className="rounded border-[3px] border-[#000000] bg-[#FFFBEB] p-3">
-                      <div className="text-sm font-medium text-[#000000]">
+                    <div key={i} className="rounded border border-[#E6DDD3] bg-[#FAF7F2] p-3">
+                      <div className="text-sm font-medium text-[#2C1E16]">
                         {exp.role} — {exp.organization}
                       </div>
-                      <ul className="mt-2 space-y-1 text-xs text-[#1F1F1F]">
+                      <ul className="mt-2 space-y-1 text-xs text-[#5C4D44]">
                         {exp.bullets.map((b, j) => (
                           <li key={j}>
                             • {b.text}{" "}
-                            <span className="text-[#000000] font-bold">
+                            <span className="text-[#2C1E16] font-bold">
                               [facts: {b.source_fact_ids.length}]
                             </span>
                           </li>
@@ -334,13 +334,13 @@ export function ResumeStudioPage() {
                     Projects
                   </h3>
                   {active.content_json.projects.map((proj, i) => (
-                    <div key={i} className="rounded border-[3px] border-[#000000] bg-[#FFFBEB] p-3">
-                      <div className="text-sm font-medium text-[#000000]">{proj.name}</div>
-                      <ul className="mt-2 space-y-1 text-xs text-[#1F1F1F]">
+                    <div key={i} className="rounded border border-[#E6DDD3] bg-[#FAF7F2] p-3">
+                      <div className="text-sm font-medium text-[#2C1E16]">{proj.name}</div>
+                      <ul className="mt-2 space-y-1 text-xs text-[#5C4D44]">
                         {proj.bullets.map((b, j) => (
                           <li key={j}>
                             • {b.text}{" "}
-                            <span className="text-[#000000] font-bold">
+                            <span className="text-[#2C1E16] font-bold">
                               [facts: {b.source_fact_ids.length}]
                             </span>
                           </li>

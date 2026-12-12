@@ -70,19 +70,19 @@ export function JobTrackerPage() {
 
   return (
     <div className="space-y-8">
-      <div className="border-b border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] pb-5">
-        <h1 className="text-2xl font-semibold tracking-tight text-[#000000]">Job Tracker</h1>
-        <p className="text-sm text-[#1F1F1F] mt-1">
+      <div className="border-b border border-[#E6DDD3] shadow-[0_12px_32px_rgba(44,30,22,0.05)] pb-5">
+        <h1 className="text-2xl font-semibold tracking-tight text-[#2C1E16]">Job Tracker</h1>
+        <p className="text-sm text-[#5C4D44] mt-1">
           Track saved, prepared, and manually submitted applications with notes.
         </p>
       </div>
 
-      <section className="rounded-none border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] bg-[#FFFFFF] p-5 flex flex-wrap items-center gap-3">
+      <section className="rounded-[28px] border border-[#E6DDD3] shadow-[0_12px_32px_rgba(44,30,22,0.05)] bg-[#FFFFFF] p-5 flex flex-wrap items-center gap-3">
         <select
           aria-label="Select job to track"
           value={newJobId}
           onChange={(e) => setNewJobId(e.target.value)}
-          className="h-9 flex-1 min-w-[200px] rounded-none border-[3px] border-[#000000] bg-[#FFFBEB] px-3 text-sm text-[#000000]"
+          className="h-9 flex-1 min-w-[200px] rounded-2xl border border-[#E6DDD3] bg-[#FAF7F2] px-3 text-sm text-[#2C1E16]"
         >
           <option value="">Select a saved job...</option>
           {jobs.map((j) => (
@@ -111,8 +111,8 @@ export function JobTrackerPage() {
           onClick={() => setFilterStatus("ALL")}
           className={`px-3 py-1 rounded text-xs cursor-pointer border ${
             filterStatus === "ALL"
-              ? "bg-[#000000] text-[#FFFFFF]/15 text-[#000000] border-sky-500/30"
-              : "bg-[#FFFBEB] text-[#1F1F1F] border-[3px] border-[#000000]"
+              ? "bg-[#2C1E16] text-[#FBF9F6]/15 text-[#2C1E16] border-sky-500/30"
+              : "bg-[#FAF7F2] text-[#5C4D44] border border-[#E6DDD3]"
           }`}
         >
           ALL ({applications.length})
@@ -124,8 +124,8 @@ export function JobTrackerPage() {
             onClick={() => setFilterStatus(st)}
             className={`px-3 py-1 rounded text-xs cursor-pointer border ${
               filterStatus === st
-                ? "bg-[#000000] text-[#FFFFFF]/15 text-[#000000] border-sky-500/30"
-                : "bg-[#FFFBEB] text-[#1F1F1F] border-[3px] border-[#000000]"
+                ? "bg-[#2C1E16] text-[#FBF9F6]/15 text-[#2C1E16] border-sky-500/30"
+                : "bg-[#FAF7F2] text-[#5C4D44] border border-[#E6DDD3]"
             }`}
           >
             {st}
@@ -134,9 +134,9 @@ export function JobTrackerPage() {
       </div>
 
       {isLoading ? (
-        <div className="text-sm text-[#1F1F1F]">Loading applications...</div>
+        <div className="text-sm text-[#5C4D44]">Loading applications...</div>
       ) : visible.length === 0 ? (
-        <div className="rounded-none border border-dashed border-[3px] border-[#000000] p-8 text-center text-sm text-[#1F1F1F]">
+        <div className="rounded-2xl border border-dashed border border-[#E6DDD3] p-8 text-center text-sm text-[#5C4D44]">
           <Briefcase className="h-6 w-6 mx-auto mb-2 text-zinc-600" />
           No applications in this status yet.
         </div>
@@ -147,16 +147,16 @@ export function JobTrackerPage() {
             return (
               <div
                 key={app.id}
-                className="rounded-none border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] bg-[#FFFFFF] p-5 space-y-3"
+                className="rounded-2xl border border-[#E6DDD3] shadow-[0_12px_32px_rgba(44,30,22,0.05)] bg-[#FFFFFF] p-5 space-y-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium text-[#000000]">
+                      <span className="text-sm font-medium text-[#2C1E16]">
                         {app.job_title || "Untitled Role"}
                       </span>
                       {app.job_company && (
-                        <span className="text-xs text-[#1F1F1F]">— {app.job_company}</span>
+                        <span className="text-xs text-[#5C4D44]">— {app.job_company}</span>
                       )}
                       <Badge variant={statusBadgeVariant(app.status)}>{app.status}</Badge>
                     </div>
@@ -165,7 +165,7 @@ export function JobTrackerPage() {
                         href={app.job_url}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-xs text-[#000000] hover:text-[#000000] mt-1"
+                        className="inline-flex items-center gap-1 text-xs text-[#2C1E16] hover:text-[#2C1E16] mt-1"
                       >
                         Open Posting <ExternalLink className="h-3 w-3" />
                       </a>
@@ -182,7 +182,7 @@ export function JobTrackerPage() {
                           status: e.target.value as ApplicationStatus,
                         })
                       }
-                      className="h-8 rounded border-[3px] border-[#000000] bg-[#FFFBEB] px-2 text-xs text-[#000000]"
+                      className="h-8 rounded border border-[#E6DDD3] bg-[#FAF7F2] px-2 text-xs text-[#2C1E16]"
                     >
                       {STATUSES.map((st) => (
                         <option key={st} value={st}>
@@ -196,7 +196,7 @@ export function JobTrackerPage() {
                       aria-label="Delete application"
                       onClick={() => deleteMutation.mutate(app.id)}
                     >
-                      <Trash2 className="h-3.5 w-3.5 text-[#1F1F1F] hover:text-[#000000]" />
+                      <Trash2 className="h-3.5 w-3.5 text-[#5C4D44] hover:text-[#2C1E16]" />
                     </Button>
                   </div>
                 </div>

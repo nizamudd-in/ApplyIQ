@@ -1,136 +1,80 @@
 @import "tailwindcss";
 
 @layer base {
-  /* Black text on every fill colour (white on blue/red fails AA); white text only on black */
   :root {
     color-scheme: light;
 
-    --nb-yellow: #FFEB3B;
-    --nb-red: #FF5252;
-    --nb-blue: #2196F3;
-    --nb-black: #000000;
-    --nb-green: #4CAF50;
-    --nb-orange: #FF9800;
-    --nb-paper: #FFFBEB;
+    /* Colors */
+    --bg-cream: #FBF9F6;
+    --bg-warm-white: #FAF7F2;
+    --surface-beige: #F3ECE4;
+    --surface-white: #FFFFFF;
+    --espresso-dark: #2C1E16;
+    --espresso-muted: #5C4D44;
+    --coral-accent: #D9534F;
+    --border-sand: #E6DDD3;
 
-    /* Semantic aliases mapped to Neubrutalism tokens */
-    --bg-grouped: var(--nb-paper);
-    --bg-sidebar: #FFFFFF;
-    --bg-cell: #FFFFFF;
-    --bg-elevated: var(--nb-yellow);
-    --bg-inset: var(--nb-paper);
+    /* Typography */
+    --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-body: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
 
-    --label: var(--nb-black);
-    --label-2: #1F1F1F;
-    --placeholder: #404040;
+    /* Radii */
+    --radius-card: 28px;
+    --radius-section: 40px;
+    --radius-pill: 9999px;
 
-    --separator: var(--nb-black);
-    --fill-2: var(--nb-yellow);
-
-    --accent: var(--nb-blue);
-    --accent-fill: var(--nb-black);
-    --accent-text: var(--nb-black);
-    --accent-on: #FFFFFF;
-    --accent-tint: var(--nb-yellow);
-    --accent-border: var(--nb-black);
-
-    --status-ok: var(--nb-black);
-    --status-ok-bg: var(--nb-green);
-    --status-ok-border: var(--nb-black);
-
-    --status-warn: var(--nb-black);
-    --status-warn-bg: var(--nb-orange);
-    --status-warn-border: var(--nb-black);
-
-    --status-danger: var(--nb-black);
-    --status-danger-bg: var(--nb-red);
-    --status-danger-border: var(--nb-black);
+    /* Shadows */
+    --shadow-nav: 0 10px 30px rgba(44, 30, 22, 0.08);
+    --shadow-card: 0 12px 32px rgba(44, 30, 22, 0.05);
   }
 
   body {
-    background: var(--nb-paper);
-    color: var(--nb-black);
-    font-family: "Space Grotesk", system-ui, sans-serif;
+    background-color: var(--bg-cream);
+    color: var(--espresso-dark);
+    font-family: var(--font-body);
+    line-height: 1.6;
   }
 
   h1,
   h2,
   h3 {
+    font-family: var(--font-display);
     font-weight: 700;
-    line-height: 1.1;
-    letter-spacing: -0.02em;
+    line-height: 1.12;
+    letter-spacing: -0.03em;
+    color: var(--espresso-dark);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
-.card {
-  padding: 1.5rem;
-  border: 4px solid var(--nb-black);
-  border-radius: 0;
-  background: var(--nb-yellow);
-  box-shadow: 8px 8px 0 var(--nb-black);
+.pb-card {
+  background-color: var(--surface-beige);
+  border: 1px solid var(--border-sand);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.tag {
-  display: inline-block;
-  padding: 0.25rem 0.75rem;
-  background: var(--nb-black);
-  color: #FFFFFF;
-  font-size: 0.875rem;
-  font-weight: 700;
-  text-transform: uppercase;
+.pb-card-white {
+  background-color: var(--surface-white);
+  border: 1px solid var(--border-sand);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
 }
 
-.highlight {
-  padding: 0 0.5rem;
-  background: var(--nb-yellow);
-}
-
-.button,
-.input {
-  padding: 0.75rem 1.5rem;
-  border: 4px solid var(--nb-black);
-  border-radius: 0;
-  font-weight: 700;
-}
-
-.button {
-  background: var(--nb-black);
-  color: #FFFFFF;
-  box-shadow: 4px 4px 0 var(--nb-blue);
-  transition: transform 100ms ease, box-shadow 100ms ease;
-}
-
-.button:hover {
-  transform: translate(-2px, -2px);
-  box-shadow: 6px 6px 0 var(--nb-blue);
-}
-
-.button:active {
-  transform: translate(4px, 4px);
-  box-shadow: 0 0 0 var(--nb-blue);
-}
-
-/* Black ring stays visible on paper and on every colour block */
-.button:focus-visible,
-.input:focus-visible {
-  outline: 4px solid var(--nb-black);
-  outline-offset: 4px;
-}
-
-.input {
-  background: #FFFFFF;
-  color: var(--nb-black);
-  font-family: ui-monospace, monospace;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .button,
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition: none !important;
-    scroll-behavior: auto !important;
-  }
+.pb-nav-pill {
+  background-color: var(--surface-white);
+  border: 1px solid var(--border-sand);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-nav);
 }

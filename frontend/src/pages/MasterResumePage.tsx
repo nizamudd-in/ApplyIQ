@@ -76,16 +76,16 @@ export function MasterResumePage() {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] pb-5">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border border-[#E6DDD3] shadow-[0_12px_32px_rgba(44,30,22,0.05)] pb-5">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[#000000]">Master Resume</h1>
-          <p className="text-sm text-[#1F1F1F] mt-1">
+          <h1 className="text-2xl font-semibold tracking-tight text-[#2C1E16]">Master Resume</h1>
+          <p className="text-sm text-[#5C4D44] mt-1">
             Upload your PDF or DOCX resume to extract candidate facts for review. Extracted facts
             remain unverified until you confirm them.
           </p>
         </div>
 
-        <label className="inline-flex items-center gap-2 rounded-none bg-[#000000] text-[#FFFFFF] px-4 h-9 text-sm font-medium text-[#FFFFFF] hover:bg-[#2196F3] hover:text-[#000000] cursor-pointer transition-colors">
+        <label className="inline-flex items-center gap-2 rounded-2xl bg-[#2C1E16] text-[#FBF9F6] px-4 h-9 text-sm font-medium text-[#FFFFFF] hover:bg-[#F3ECE4] hover:text-[#2C1E16] cursor-pointer transition-colors">
           <Upload className="h-4 w-4" />
           {uploadMutation.isPending ? "Uploading..." : "Upload PDF / DOCX"}
           <input
@@ -101,7 +101,7 @@ export function MasterResumePage() {
       {uploadError && (
         <div
           role="alert"
-          className="rounded-none border-[3px] border-[#000000] bg-[#FF5252] px-4 py-3 text-sm text-[#000000]"
+          className="rounded-2xl border border-[#E6DDD3] bg-[#FCE8E7] px-4 py-3 text-sm text-[#2C1E16]"
         >
           {uploadError}
         </div>
@@ -109,16 +109,16 @@ export function MasterResumePage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Uploaded Resumes */}
-        <section className="rounded-none border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] bg-[#FFFFFF] p-5 space-y-4">
-          <h2 className="text-base font-medium text-[#000000]">Uploaded Master Resumes</h2>
+        <section className="rounded-[28px] border border-[#E6DDD3] shadow-[0_12px_32px_rgba(44,30,22,0.05)] bg-[#FFFFFF] p-5 space-y-4">
+          <h2 className="text-base font-medium text-[#2C1E16]">Uploaded Master Resumes</h2>
           {isLoading ? (
-            <div className="text-sm text-[#1F1F1F]">Loading resumes...</div>
+            <div className="text-sm text-[#5C4D44]">Loading resumes...</div>
           ) : resumes.length === 0 ? (
-            <div className="text-sm text-[#1F1F1F] py-6 text-center border border-dashed border-[3px] border-[#000000] rounded-none">
+            <div className="text-sm text-[#5C4D44] py-6 text-center border border-dashed border border-[#E6DDD3] rounded-2xl">
               No master resumes uploaded yet.
             </div>
           ) : (
-            <div className="divide-y divide-[#000000]">
+            <div className="divide-y divide-[#E6DDD3]">
               {resumes.map((r) => (
                 <div key={r.id} className="py-3 flex items-center justify-between gap-3">
                   <button
@@ -126,12 +126,12 @@ export function MasterResumePage() {
                     onClick={() => setSelectedResumeId(r.id)}
                     className="flex items-center gap-2.5 text-left min-w-0 cursor-pointer"
                   >
-                    <FileText className="h-4 w-4 text-[#000000] shrink-0" />
+                    <FileText className="h-4 w-4 text-[#2C1E16] shrink-0" />
                     <div className="min-w-0">
-                      <div className="text-sm font-medium text-[#000000] truncate">
+                      <div className="text-sm font-medium text-[#2C1E16] truncate">
                         {r.original_filename}
                       </div>
-                      <div className="text-xs text-[#1F1F1F]">
+                      <div className="text-xs text-[#5C4D44]">
                         {(r.file_size / 1024).toFixed(1)} KB
                       </div>
                     </div>
@@ -153,7 +153,7 @@ export function MasterResumePage() {
                       variant="ghost"
                       onClick={() => deleteMutation.mutate(r.id)}
                     >
-                      <Trash2 className="h-3.5 w-3.5 text-[#1F1F1F] hover:text-[#000000]" />
+                      <Trash2 className="h-3.5 w-3.5 text-[#5C4D44] hover:text-[#2C1E16]" />
                     </Button>
                   </div>
                 </div>
@@ -163,14 +163,14 @@ export function MasterResumePage() {
         </section>
 
         {/* Extracted Text Preview */}
-        <section className="rounded-none border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] bg-[#FFFFFF] p-5 space-y-3">
-          <h2 className="text-base font-medium text-[#000000]">Extracted Text Preview</h2>
+        <section className="rounded-[28px] border border-[#E6DDD3] shadow-[0_12px_32px_rgba(44,30,22,0.05)] bg-[#FFFFFF] p-5 space-y-3">
+          <h2 className="text-base font-medium text-[#2C1E16]">Extracted Text Preview</h2>
           {resumeDetail ? (
-            <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-none border-[3px] border-[#000000] bg-[#FFFBEB] p-3 text-xs text-[#1F1F1F] font-mono">
+            <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-2xl border border-[#E6DDD3] bg-[#FAF7F2] p-3 text-xs text-[#5C4D44] font-mono">
               {resumeDetail.parsed_text}
             </pre>
           ) : (
-            <div className="text-sm text-[#1F1F1F] py-6 text-center border border-dashed border-[3px] border-[#000000] rounded-none">
+            <div className="text-sm text-[#5C4D44] py-6 text-center border border-dashed border border-[#E6DDD3] rounded-2xl">
               Select a resume to inspect extracted text.
             </div>
           )}
@@ -178,13 +178,13 @@ export function MasterResumePage() {
       </div>
 
       {/* Pending Suggestions Review */}
-      <section className="rounded-none border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] bg-[#FFFFFF] p-6 space-y-4">
+      <section className="rounded-[28px] border border-[#E6DDD3] shadow-[0_12px_32px_rgba(44,30,22,0.05)] bg-[#FFFFFF] p-6 space-y-4">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-base font-medium text-[#000000]">
+            <h2 className="text-base font-medium text-[#2C1E16]">
               Pending Extracted Facts ({unverifiedFacts.length})
             </h2>
-            <p className="text-xs text-[#1F1F1F] mt-0.5">
+            <p className="text-xs text-[#5C4D44] mt-0.5">
               Confirm accurate facts to promote them to your verified profile, or reject them.
             </p>
           </div>
@@ -192,19 +192,19 @@ export function MasterResumePage() {
         </div>
 
         {unverifiedFacts.length === 0 ? (
-          <div className="text-sm text-[#1F1F1F]">
+          <div className="text-sm text-[#5C4D44]">
             No pending suggestions. Click &ldquo;Extract Facts&rdquo; on an uploaded resume to
             generate suggestions.
           </div>
         ) : (
-          <div className="divide-y divide-[#000000]">
+          <div className="divide-y divide-[#E6DDD3]">
             {unverifiedFacts.map((fact) => (
               <div key={fact.id} className="py-3 flex items-center justify-between gap-4">
                 <div className="min-w-0">
                   <span className="text-xs text-[var(--accent-text)] font-medium capitalize">
                     {fact.category}
                   </span>
-                  <div className="text-sm text-[#000000] truncate mt-0.5">
+                  <div className="text-sm text-[#2C1E16] truncate mt-0.5">
                     {JSON.stringify((fact as unknown as { value_json?: unknown }).value_json ?? fact)}
                   </div>
                 </div>
@@ -220,7 +220,7 @@ export function MasterResumePage() {
                       })
                     }
                   >
-                    <Check className="h-3.5 w-3.5 text-[#000000]" /> Confirm
+                    <Check className="h-3.5 w-3.5 text-[#2C1E16]" /> Confirm
                   </Button>
                   <Button
                     size="sm"
@@ -233,7 +233,7 @@ export function MasterResumePage() {
                       })
                     }
                   >
-                    <X className="h-3.5 w-3.5 text-[#000000]" />
+                    <X className="h-3.5 w-3.5 text-[#2C1E16]" />
                   </Button>
                 </div>
               </div>

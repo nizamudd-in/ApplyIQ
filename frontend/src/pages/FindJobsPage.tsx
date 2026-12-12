@@ -381,11 +381,11 @@ export function FindJobsPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-[#000000] flex items-center gap-2">
-            <Compass className="h-5 w-5 text-[#000000]" />
+          <h1 className="text-xl font-semibold text-[#2C1E16] flex items-center gap-2">
+            <Compass className="h-5 w-5 text-[#2C1E16]" />
             Find Jobs (JobSpy + Firecrawl)
           </h1>
-          <p className="text-sm text-[#1F1F1F] mt-1">
+          <p className="text-sm text-[#5C4D44] mt-1">
             Enter one role and your preferences. JobSpy and Firecrawl search independently in
             parallel using automatically expanded job titles.
           </p>
@@ -394,49 +394,49 @@ export function FindJobsPage() {
           type="button"
           onClick={handleSavePreferences}
           disabled={savingPrefs || !primaryRole.trim()}
-          className="px-3 py-1.5 rounded-none border-[3px] border-[#000000] bg-[#FFFBEB] hover:bg-[#FFEB3B] text-xs font-medium text-[#000000] disabled:opacity-50"
+          className="px-3 py-1.5 rounded-2xl border border-[#E6DDD3] bg-[#FAF7F2] hover:bg-[#F3ECE4] text-xs font-medium text-[#2C1E16] disabled:opacity-50"
         >
           {savingPrefs ? "Saving..." : "Save Preferences"}
         </button>
       </div>
 
       {prefsMessage && (
-        <div className="text-xs text-[#000000] bg-[#000000] text-[#FFFFFF]/10 border border-sky-500/30 rounded-none px-3 py-2">
+        <div className="text-xs text-[#2C1E16] bg-[#2C1E16] text-[#FBF9F6]/10 border border-sky-500/30 rounded-2xl px-3 py-2">
           {prefsMessage}
         </div>
       )}
 
       {/* Search Configuration */}
-      <div className="rounded-none border-[3px] border-[#000000] bg-[#FFFFFF] p-4 space-y-4">
+      <div className="rounded-2xl border border-[#E6DDD3] bg-[#FFFFFF] p-4 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
           <label className="block space-y-1 lg:col-span-2">
-            <span className="text-xs font-medium text-[#1F1F1F]">Primary Job Role</span>
+            <span className="text-xs font-medium text-[#5C4D44]">Primary Job Role</span>
             <input
               type="text"
               value={primaryRole}
               onChange={(e) => setPrimaryRole(e.target.value)}
               placeholder="e.g. AI Engineer"
-              className="w-full rounded-none border-[3px] border-[#000000] bg-zinc-950 px-3 py-2 text-sm text-[#000000] focus:border-[#000000] focus:outline-4 focus:outline-[#000000] focus:outline-none"
+              className="w-full rounded-2xl border border-[#E6DDD3] bg-zinc-950 px-3 py-2 text-sm text-[#2C1E16] focus:border-[#2C1E16] focus:outline-none focus:ring-2 focus:ring-[#2C1E16]/15 focus:outline-none"
             />
           </label>
 
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-[#1F1F1F]">Location</span>
+            <span className="text-xs font-medium text-[#5C4D44]">Location</span>
             <input
               type="text"
               value={location}
               onChange={(e) => setLocation(e.target.value)}
               placeholder="e.g. Hyderabad or Remote"
-              className="w-full rounded-none border-[3px] border-[#000000] bg-zinc-950 px-3 py-2 text-sm text-[#000000] focus:border-[#000000] focus:outline-4 focus:outline-[#000000] focus:outline-none"
+              className="w-full rounded-2xl border border-[#E6DDD3] bg-zinc-950 px-3 py-2 text-sm text-[#2C1E16] focus:border-[#2C1E16] focus:outline-none focus:ring-2 focus:ring-[#2C1E16]/15 focus:outline-none"
             />
           </label>
 
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-[#1F1F1F]">Experience Level</span>
+            <span className="text-xs font-medium text-[#5C4D44]">Experience Level</span>
             <select
               value={experienceLevel}
               onChange={(e) => setExperienceLevel(e.target.value as ExperienceLevel)}
-              className="w-full rounded-none border-[3px] border-[#000000] bg-zinc-950 px-3 py-2 text-sm text-[#000000] focus:border-[#000000] focus:outline-4 focus:outline-[#000000] focus:outline-none"
+              className="w-full rounded-2xl border border-[#E6DDD3] bg-zinc-950 px-3 py-2 text-sm text-[#2C1E16] focus:border-[#2C1E16] focus:outline-none focus:ring-2 focus:ring-[#2C1E16]/15 focus:outline-none"
             >
               <option value="any">Any Level</option>
               <option value="internship">Internship</option>
@@ -448,11 +448,11 @@ export function FindJobsPage() {
 
           <div className="grid grid-cols-2 gap-2">
             <label className="block space-y-1">
-              <span className="text-xs font-medium text-[#1F1F1F]">Type</span>
+              <span className="text-xs font-medium text-[#5C4D44]">Type</span>
               <select
                 value={employmentType}
                 onChange={(e) => setEmploymentType(e.target.value as EmploymentType)}
-                className="w-full rounded-none border-[3px] border-[#000000] bg-zinc-950 px-2.5 py-2 text-sm text-[#000000] focus:border-[#000000] focus:outline-4 focus:outline-[#000000] focus:outline-none"
+                className="w-full rounded-2xl border border-[#E6DDD3] bg-zinc-950 px-2.5 py-2 text-sm text-[#2C1E16] focus:border-[#2C1E16] focus:outline-none focus:ring-2 focus:ring-[#2C1E16]/15 focus:outline-none"
               >
                 <option value="any">Any</option>
                 <option value="full_time">Full-time</option>
@@ -463,11 +463,11 @@ export function FindJobsPage() {
             </label>
 
             <label className="block space-y-1">
-              <span className="text-xs font-medium text-[#1F1F1F]">Work Mode</span>
+              <span className="text-xs font-medium text-[#5C4D44]">Work Mode</span>
               <select
                 value={workMode}
                 onChange={(e) => setWorkMode(e.target.value as WorkMode)}
-                className="w-full rounded-none border-[3px] border-[#000000] bg-zinc-950 px-2.5 py-2 text-sm text-[#000000] focus:border-[#000000] focus:outline-4 focus:outline-[#000000] focus:outline-none"
+                className="w-full rounded-2xl border border-[#E6DDD3] bg-zinc-950 px-2.5 py-2 text-sm text-[#2C1E16] focus:border-[#2C1E16] focus:outline-none focus:ring-2 focus:ring-[#2C1E16]/15 focus:outline-none"
               >
                 <option value="any">Any</option>
                 <option value="remote">Remote</option>
@@ -479,16 +479,16 @@ export function FindJobsPage() {
         </div>
 
         {/* Automatic Query Expansion */}
-        <div className="border-t border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] pt-3 space-y-2">
+        <div className="border-t border border-[#E6DDD3] shadow-[0_12px_32px_rgba(44,30,22,0.05)] pt-3 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-medium text-[#1F1F1F]">
+            <span className="text-xs font-medium text-[#5C4D44]">
               Automatic Query Expansion ({activeTerms.length} active)
             </span>
             {excludedTerms.length > 0 && (
               <button
                 type="button"
                 onClick={() => setExcludedTerms([])}
-                className="text-xs text-[#000000] hover:underline"
+                className="text-xs text-[#2C1E16] hover:underline"
               >
                 Reset {excludedTerms.length} excluded
               </button>
@@ -498,21 +498,21 @@ export function FindJobsPage() {
             {activeTerms.map((term) => (
               <span
                 key={term}
-                className="inline-flex items-center gap-1 rounded-none bg-[#FFEB3B] border-[3px] border-[#000000] px-2.5 py-1 text-xs text-[#000000]"
+                className="inline-flex items-center gap-1 rounded-2xl bg-[#F3ECE4] border border-[#E6DDD3] px-2.5 py-1 text-xs text-[#2C1E16]"
               >
                 {term}
                 <button
                   type="button"
                   aria-label={`Exclude ${term}`}
                   onClick={() => handleExcludeTerm(term)}
-                  className="text-[#1F1F1F] hover:text-rose-400"
+                  className="text-[#5C4D44] hover:text-rose-400"
                 >
                   <X className="h-3 w-3" />
                 </button>
               </span>
             ))}
             {generatedTerms.length === 0 && (
-              <span className="text-xs text-[#1F1F1F]">Enter a role to generate variations.</span>
+              <span className="text-xs text-[#5C4D44]">Enter a role to generate variations.</span>
             )}
           </div>
 
@@ -528,12 +528,12 @@ export function FindJobsPage() {
                 }
               }}
               placeholder="Optional: add custom variation"
-              className="rounded-none border-[3px] border-[#000000] bg-zinc-950 px-2.5 py-1 text-xs text-[#000000] focus:border-[#000000] focus:outline-4 focus:outline-[#000000] focus:outline-none w-56"
+              className="rounded-2xl border border-[#E6DDD3] bg-zinc-950 px-2.5 py-1 text-xs text-[#2C1E16] focus:border-[#2C1E16] focus:outline-none focus:ring-2 focus:ring-[#2C1E16]/15 focus:outline-none w-56"
             />
             <button
               type="button"
               onClick={handleAddCustomTerm}
-              className="inline-flex items-center gap-1 rounded-none border-[3px] border-[#000000] bg-[#FFFBEB] px-2.5 py-1 text-xs text-[#000000] hover:bg-[#FFEB3B]"
+              className="inline-flex items-center gap-1 rounded-2xl border border-[#E6DDD3] bg-[#FAF7F2] px-2.5 py-1 text-xs text-[#2C1E16] hover:bg-[#F3ECE4]"
             >
               <Plus className="h-3 w-3" /> Add Term
             </button>
@@ -541,14 +541,14 @@ export function FindJobsPage() {
         </div>
 
         {/* Providers & Search CTA */}
-        <div className="border-t border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] pt-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-4 text-xs text-[#1F1F1F]">
+        <div className="border-t border border-[#E6DDD3] shadow-[0_12px_32px_rgba(44,30,22,0.05)] pt-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-4 text-xs text-[#5C4D44]">
             <label className="inline-flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={enabledProviders.includes("jobspy")}
                 onChange={() => toggleProvider("jobspy")}
-                className="rounded border-zinc-600 bg-[#FFFBEB]"
+                className="rounded border-zinc-600 bg-[#FAF7F2]"
               />
               <span>JobSpy (Job Boards)</span>
             </label>
@@ -557,7 +557,7 @@ export function FindJobsPage() {
                 type="checkbox"
                 checked={enabledProviders.includes("firecrawl")}
                 onChange={() => toggleProvider("firecrawl")}
-                className="rounded border-zinc-600 bg-[#FFFBEB]"
+                className="rounded border-zinc-600 bg-[#FAF7F2]"
               />
               <span>Firecrawl (Career Pages &amp; ATS)</span>
             </label>
@@ -568,7 +568,7 @@ export function FindJobsPage() {
               type="button"
               onClick={() => runSearch(true)}
               disabled={anyLoading || !primaryRole.trim() || enabledProviders.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-none border-[3px] border-[#000000] bg-[#FFFBEB] px-3 py-2 text-xs font-medium text-[#000000] hover:bg-[#FFEB3B] disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-2xl border border-[#E6DDD3] bg-[#FAF7F2] px-3 py-2 text-xs font-medium text-[#2C1E16] hover:bg-[#F3ECE4] disabled:opacity-50"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               Fresh Search
@@ -577,7 +577,7 @@ export function FindJobsPage() {
               type="button"
               onClick={() => runSearch(false)}
               disabled={anyLoading || !primaryRole.trim() || enabledProviders.length === 0}
-              className="inline-flex items-center gap-2 rounded-none bg-[#000000] hover:bg-[#2196F3] hover:text-[#000000] px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-2xl bg-[#2C1E16] text-[#FBF9F6] hover:bg-[#F3ECE4] hover:text-[#2C1E16] px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
             >
               {anyLoading ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -600,35 +600,35 @@ export function FindJobsPage() {
             <div
               key={prov}
               data-testid={`provider-status-${prov}`}
-              className="rounded-none border-[3px] border-[#000000] bg-[#FFFFFF] px-4 py-3 flex items-start justify-between gap-3"
+              className="rounded-2xl border border-[#E6DDD3] bg-[#FFFFFF] px-4 py-3 flex items-start justify-between gap-3"
             >
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium text-[#000000] uppercase">{prov}</span>
+                  <span className="text-sm font-medium text-[#2C1E16] uppercase">{prov}</span>
                   {isLoading && (
-                    <span className="inline-flex items-center gap-1 text-xs text-[#000000]">
+                    <span className="inline-flex items-center gap-1 text-xs text-[#2C1E16]">
                       <Loader2 className="h-3 w-3 animate-spin" /> Searching...
                     </span>
                   )}
                   {!isLoading && report?.status === "success" && (
-                    <span className="text-xs text-[#000000]">
+                    <span className="text-xs text-[#2C1E16]">
                       {count} found ({report.duration_ms}ms)
                     </span>
                   )}
                   {!isLoading && report?.status === "cached" && (
-                    <span className="text-xs text-[#000000]">{count} cached</span>
+                    <span className="text-xs text-[#2C1E16]">{count} cached</span>
                   )}
                   {!isLoading && report?.status === "failed" && (
-                    <span className="inline-flex items-center gap-1 text-xs text-[#000000]">
+                    <span className="inline-flex items-center gap-1 text-xs text-[#2C1E16]">
                       <AlertTriangle className="h-3 w-3" /> Failed
                     </span>
                   )}
                 </div>
                 {report?.error && (
-                  <p className="text-xs text-[#000000] mt-1">{report.error}</p>
+                  <p className="text-xs text-[#2C1E16] mt-1">{report.error}</p>
                 )}
               </div>
-              <span className="text-xs font-mono text-[#1F1F1F]">{count} raw</span>
+              <span className="text-xs font-mono text-[#5C4D44]">{count} raw</span>
             </div>
           );
         })}
@@ -637,7 +637,7 @@ export function FindJobsPage() {
       {/* Filter Tabs & Unified Results */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex rounded-none border-[3px] border-[#000000] bg-[#FFFFFF] p-1 gap-1">
+          <div className="inline-flex rounded-2xl border border-[#E6DDD3] bg-[#FFFFFF] p-1 gap-1">
             {(
               [
                 { id: "all", label: `All Jobs (${unifiedJobs.length})` },
@@ -651,8 +651,8 @@ export function FindJobsPage() {
                 onClick={() => setActiveFilter(tab.id)}
                 className={`px-3 py-1 rounded text-xs font-medium transition-colors ${
                   activeFilter === tab.id
-                    ? "bg-[#FFEB3B] text-[#000000] border-2 border-[#000000]"
-                    : "text-[#1F1F1F] hover:text-[#000000]"
+                    ? "bg-[#F3ECE4] text-[#2C1E16] border border-[#E6DDD3]"
+                    : "text-[#5C4D44] hover:text-[#2C1E16]"
                 }`}
               >
                 {tab.label}
@@ -660,7 +660,7 @@ export function FindJobsPage() {
             ))}
           </div>
           {duplicatesRemoved > 0 && (
-            <span className="text-xs text-[#1F1F1F]">
+            <span className="text-xs text-[#5C4D44]">
               {duplicatesRemoved} duplicate{duplicatesRemoved === 1 ? "" : "s"} merged across
               sources
             </span>
@@ -668,7 +668,7 @@ export function FindJobsPage() {
         </div>
 
         {filteredJobs.length === 0 && !anyLoading && (
-          <div className="rounded-none border-[3px] border-[#000000] bg-[#FFFFFF] p-8 text-center text-sm text-[#1F1F1F]">
+          <div className="rounded-2xl border border-[#E6DDD3] bg-[#FFFFFF] p-8 text-center text-sm text-[#5C4D44]">
             No discovered jobs to display yet. Configure your role and click Search Jobs.
           </div>
         )}
@@ -680,12 +680,12 @@ export function FindJobsPage() {
             return (
               <div
                 key={job.fingerprint}
-                className="rounded-none border-[3px] border-[#000000] bg-[#FFFFFF] p-4 space-y-2.5"
+                className="rounded-2xl border border-[#E6DDD3] bg-[#FFFFFF] p-4 space-y-2.5"
               >
                 <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
                   <div>
-                    <h3 className="text-base font-semibold text-[#000000]">{job.title}</h3>
-                    <p className="text-sm text-[#1F1F1F]">
+                    <h3 className="text-base font-semibold text-[#2C1E16]">{job.title}</h3>
+                    <p className="text-sm text-[#5C4D44]">
                       {job.company || "Company not specified"}
                       {job.location ? ` · ${job.location}` : ""}
                     </p>
@@ -694,10 +694,10 @@ export function FindJobsPage() {
                     {job.providers.map((p) => (
                       <span
                         key={p}
-                        className={`rounded-none px-2.5 py-0.5 text-xs font-medium ${
+                        className={`rounded-2xl px-2.5 py-0.5 text-xs font-medium ${
                           p === "jobspy"
-                            ? "bg-[#2196F3] text-[#000000] border-[3px] border-[#000000]"
-                            : "bg-[#FF9800] text-[#000000] border-[3px] border-[#000000]"
+                            ? "bg-[#F3ECE4] text-[#2C1E16] border border-[#E6DDD3]"
+                            : "bg-[#FDF0DC] text-[#2C1E16] border border-[#E6DDD3]"
                         }`}
                       >
                         {p === "jobspy" ? "JobSpy" : "Firecrawl"}
@@ -707,15 +707,15 @@ export function FindJobsPage() {
                 </div>
 
                 {job.description && (
-                  <p className="text-xs text-[#1F1F1F] line-clamp-3 whitespace-pre-line">
+                  <p className="text-xs text-[#5C4D44] line-clamp-3 whitespace-pre-line">
                     {job.description}
                   </p>
                 )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <div className="flex flex-wrap gap-2 text-[11px] text-[#1F1F1F]">
+                  <div className="flex flex-wrap gap-2 text-[11px] text-[#5C4D44]">
                     {job.source_labels.map((lbl) => (
-                      <span key={lbl} className="bg-[#FFFBEB] border-[3px] border-[#000000] px-2 py-0.5 rounded">
+                      <span key={lbl} className="bg-[#FAF7F2] border border-[#E6DDD3] px-2 py-0.5 rounded">
                         {lbl}
                       </span>
                     ))}
@@ -727,7 +727,7 @@ export function FindJobsPage() {
                         href={job.source_url}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 rounded-none border-[3px] border-[#000000] bg-[#FFFBEB] px-2.5 py-1 text-xs text-[#000000] hover:bg-[#FFEB3B]"
+                        className="inline-flex items-center gap-1 rounded-2xl border border-[#E6DDD3] bg-[#FAF7F2] px-2.5 py-1 text-xs text-[#2C1E16] hover:bg-[#F3ECE4]"
                       >
                         Open Posting <ExternalLink className="h-3 w-3" />
                       </a>
@@ -736,11 +736,11 @@ export function FindJobsPage() {
                       type="button"
                       disabled={isSaving || isSaved}
                       onClick={() => handleSaveJob(job)}
-                      className="inline-flex items-center gap-1 rounded-none border-[3px] border-[#000000] bg-[#FFFBEB] px-2.5 py-1 text-xs text-[#000000] hover:bg-[#FFEB3B] disabled:opacity-60"
+                      className="inline-flex items-center gap-1 rounded-2xl border border-[#E6DDD3] bg-[#FAF7F2] px-2.5 py-1 text-xs text-[#2C1E16] hover:bg-[#F3ECE4] disabled:opacity-60"
                     >
                       {isSaved ? (
                         <>
-                          <CheckCircle2 className="h-3 w-3 text-[#000000]" /> Saved
+                          <CheckCircle2 className="h-3 w-3 text-[#2C1E16]" /> Saved
                         </>
                       ) : (
                         <>
@@ -752,7 +752,7 @@ export function FindJobsPage() {
                       type="button"
                       disabled={isSaving}
                       onClick={() => handleSaveJob(job, "/resume-studio")}
-                      className="inline-flex items-center gap-1 rounded-none bg-[#000000] hover:bg-[#2196F3] hover:text-[#000000] px-2.5 py-1 text-xs font-medium text-white disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-2xl bg-[#2C1E16] text-[#FBF9F6] hover:bg-[#F3ECE4] hover:text-[#2C1E16] px-2.5 py-1 text-xs font-medium text-white disabled:opacity-50"
                     >
                       <FilePenLine className="h-3.5 w-3.5" /> Tailor PDF
                     </button>
