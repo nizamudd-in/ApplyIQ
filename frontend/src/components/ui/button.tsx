@@ -10,25 +10,26 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant = "primary", size = "md", ...props }, ref) => {
     const variants = {
       primary:
-        "bg-sky-500 text-zinc-950 font-medium hover:bg-sky-400 focus-visible:ring-sky-400 disabled:opacity-50",
+        "bg-[#000000] text-[#FFFFFF] border-4 border-[#000000] shadow-[4px_4px_0_#2196F3] hover:-translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[6px_6px_0_#2196F3] active:translate-x-1 active:translate-y-1 active:shadow-none disabled:opacity-50",
       secondary:
-        "bg-zinc-900 text-zinc-100 border border-zinc-800 hover:bg-zinc-800 hover:border-zinc-700 disabled:opacity-50",
-      ghost: "text-zinc-300 hover:bg-zinc-900 hover:text-zinc-100 disabled:opacity-50",
+        "bg-[#FFFFFF] text-[#000000] border-4 border-[#000000] shadow-[4px_4px_0_#000000] hover:bg-[#FFEB3B] hover:-translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[6px_6px_0_#000000] active:translate-x-1 active:translate-y-1 active:shadow-none disabled:opacity-50",
+      ghost:
+        "bg-transparent text-[#000000] border-[3px] border-transparent hover:border-[#000000] hover:bg-[#FFEB3B] disabled:opacity-50",
       danger:
-        "bg-red-500/10 text-red-400 border border-red-500/30 hover:bg-red-500/20 disabled:opacity-50",
+        "bg-[#FF5252] text-[#000000] border-4 border-[#000000] shadow-[4px_4px_0_#000000] hover:-translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[6px_6px_0_#000000] active:translate-x-1 active:translate-y-1 active:shadow-none disabled:opacity-50",
     };
 
     const sizes = {
-      sm: "h-8 px-3 text-xs rounded-md",
-      md: "h-9 px-4 text-sm rounded-md",
-      lg: "h-10 px-5 text-sm rounded-md",
+      sm: "min-h-11 md:min-h-9 px-3 py-1.5 text-xs rounded-none",
+      md: "min-h-11 md:min-h-11 px-5 py-2 text-sm rounded-none",
+      lg: "min-h-12 px-6 py-2.5 text-base rounded-none",
     };
 
     return (
       <button
         ref={ref}
         className={cn(
-          "inline-flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0b0d10] cursor-pointer disabled:cursor-not-allowed",
+          "inline-flex items-center justify-center gap-2 font-bold transition-[transform,box-shadow,background-color] duration-100 ease-out focus-visible:outline-4 focus-visible:outline-[#000000] focus-visible:outline-offset-4 cursor-pointer disabled:cursor-not-allowed disabled:transform-none",
           variants[variant],
           sizes[size],
           className

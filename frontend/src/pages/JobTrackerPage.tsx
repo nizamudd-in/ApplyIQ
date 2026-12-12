@@ -70,19 +70,19 @@ export function JobTrackerPage() {
 
   return (
     <div className="space-y-8">
-      <div className="border-b border-zinc-800/80 pb-5">
-        <h1 className="text-2xl font-semibold tracking-tight text-zinc-100">Job Tracker</h1>
-        <p className="text-sm text-zinc-400 mt-1">
+      <div className="border-b border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] pb-5">
+        <h1 className="text-2xl font-semibold tracking-tight text-[#000000]">Job Tracker</h1>
+        <p className="text-sm text-[#1F1F1F] mt-1">
           Track saved, prepared, and manually submitted applications with notes.
         </p>
       </div>
 
-      <section className="rounded-lg border border-zinc-800/80 bg-[#11141a] p-5 flex flex-wrap items-center gap-3">
+      <section className="rounded-none border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] bg-[#FFFFFF] p-5 flex flex-wrap items-center gap-3">
         <select
           aria-label="Select job to track"
           value={newJobId}
           onChange={(e) => setNewJobId(e.target.value)}
-          className="h-9 flex-1 min-w-[200px] rounded-md border border-zinc-800 bg-[#0b0d10] px-3 text-sm text-zinc-100"
+          className="h-9 flex-1 min-w-[200px] rounded-none border-[3px] border-[#000000] bg-[#FFFBEB] px-3 text-sm text-[#000000]"
         >
           <option value="">Select a saved job...</option>
           {jobs.map((j) => (
@@ -111,8 +111,8 @@ export function JobTrackerPage() {
           onClick={() => setFilterStatus("ALL")}
           className={`px-3 py-1 rounded text-xs cursor-pointer border ${
             filterStatus === "ALL"
-              ? "bg-sky-500/15 text-sky-400 border-sky-500/30"
-              : "bg-zinc-900 text-zinc-400 border-zinc-800"
+              ? "bg-[#000000] text-[#FFFFFF]/15 text-[#000000] border-sky-500/30"
+              : "bg-[#FFFBEB] text-[#1F1F1F] border-[3px] border-[#000000]"
           }`}
         >
           ALL ({applications.length})
@@ -124,8 +124,8 @@ export function JobTrackerPage() {
             onClick={() => setFilterStatus(st)}
             className={`px-3 py-1 rounded text-xs cursor-pointer border ${
               filterStatus === st
-                ? "bg-sky-500/15 text-sky-400 border-sky-500/30"
-                : "bg-zinc-900 text-zinc-400 border-zinc-800"
+                ? "bg-[#000000] text-[#FFFFFF]/15 text-[#000000] border-sky-500/30"
+                : "bg-[#FFFBEB] text-[#1F1F1F] border-[3px] border-[#000000]"
             }`}
           >
             {st}
@@ -134,9 +134,9 @@ export function JobTrackerPage() {
       </div>
 
       {isLoading ? (
-        <div className="text-sm text-zinc-400">Loading applications...</div>
+        <div className="text-sm text-[#1F1F1F]">Loading applications...</div>
       ) : visible.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-zinc-800 p-8 text-center text-sm text-zinc-500">
+        <div className="rounded-none border border-dashed border-[3px] border-[#000000] p-8 text-center text-sm text-[#1F1F1F]">
           <Briefcase className="h-6 w-6 mx-auto mb-2 text-zinc-600" />
           No applications in this status yet.
         </div>
@@ -147,16 +147,16 @@ export function JobTrackerPage() {
             return (
               <div
                 key={app.id}
-                className="rounded-lg border border-zinc-800/80 bg-[#11141a] p-5 space-y-3"
+                className="rounded-none border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] bg-[#FFFFFF] p-5 space-y-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium text-zinc-100">
+                      <span className="text-sm font-medium text-[#000000]">
                         {app.job_title || "Untitled Role"}
                       </span>
                       {app.job_company && (
-                        <span className="text-xs text-zinc-400">— {app.job_company}</span>
+                        <span className="text-xs text-[#1F1F1F]">— {app.job_company}</span>
                       )}
                       <Badge variant={statusBadgeVariant(app.status)}>{app.status}</Badge>
                     </div>
@@ -165,7 +165,7 @@ export function JobTrackerPage() {
                         href={app.job_url}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-xs text-sky-400 hover:text-sky-300 mt-1"
+                        className="inline-flex items-center gap-1 text-xs text-[#000000] hover:text-[#000000] mt-1"
                       >
                         Open Posting <ExternalLink className="h-3 w-3" />
                       </a>
@@ -182,7 +182,7 @@ export function JobTrackerPage() {
                           status: e.target.value as ApplicationStatus,
                         })
                       }
-                      className="h-8 rounded border border-zinc-800 bg-[#0b0d10] px-2 text-xs text-zinc-100"
+                      className="h-8 rounded border-[3px] border-[#000000] bg-[#FFFBEB] px-2 text-xs text-[#000000]"
                     >
                       {STATUSES.map((st) => (
                         <option key={st} value={st}>
@@ -196,7 +196,7 @@ export function JobTrackerPage() {
                       aria-label="Delete application"
                       onClick={() => deleteMutation.mutate(app.id)}
                     >
-                      <Trash2 className="h-3.5 w-3.5 text-zinc-400 hover:text-red-400" />
+                      <Trash2 className="h-3.5 w-3.5 text-[#1F1F1F] hover:text-[#000000]" />
                     </Button>
                   </div>
                 </div>

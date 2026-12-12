@@ -1,13 +1,136 @@
 @import "tailwindcss";
 
 @layer base {
+  /* Black text on every fill colour (white on blue/red fails AA); white text only on black */
   :root {
-    color-scheme: dark;
+    color-scheme: light;
+
+    --nb-yellow: #FFEB3B;
+    --nb-red: #FF5252;
+    --nb-blue: #2196F3;
+    --nb-black: #000000;
+    --nb-green: #4CAF50;
+    --nb-orange: #FF9800;
+    --nb-paper: #FFFBEB;
+
+    /* Semantic aliases mapped to Neubrutalism tokens */
+    --bg-grouped: var(--nb-paper);
+    --bg-sidebar: #FFFFFF;
+    --bg-cell: #FFFFFF;
+    --bg-elevated: var(--nb-yellow);
+    --bg-inset: var(--nb-paper);
+
+    --label: var(--nb-black);
+    --label-2: #1F1F1F;
+    --placeholder: #404040;
+
+    --separator: var(--nb-black);
+    --fill-2: var(--nb-yellow);
+
+    --accent: var(--nb-blue);
+    --accent-fill: var(--nb-black);
+    --accent-text: var(--nb-black);
+    --accent-on: #FFFFFF;
+    --accent-tint: var(--nb-yellow);
+    --accent-border: var(--nb-black);
+
+    --status-ok: var(--nb-black);
+    --status-ok-bg: var(--nb-green);
+    --status-ok-border: var(--nb-black);
+
+    --status-warn: var(--nb-black);
+    --status-warn-bg: var(--nb-orange);
+    --status-warn-border: var(--nb-black);
+
+    --status-danger: var(--nb-black);
+    --status-danger-bg: var(--nb-red);
+    --status-danger-border: var(--nb-black);
   }
 
   body {
-    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background-color: #0b0d10;
-    color: #f4f4f5;
+    background: var(--nb-paper);
+    color: var(--nb-black);
+    font-family: "Space Grotesk", system-ui, sans-serif;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+  }
+}
+
+.card {
+  padding: 1.5rem;
+  border: 4px solid var(--nb-black);
+  border-radius: 0;
+  background: var(--nb-yellow);
+  box-shadow: 8px 8px 0 var(--nb-black);
+}
+
+.tag {
+  display: inline-block;
+  padding: 0.25rem 0.75rem;
+  background: var(--nb-black);
+  color: #FFFFFF;
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.highlight {
+  padding: 0 0.5rem;
+  background: var(--nb-yellow);
+}
+
+.button,
+.input {
+  padding: 0.75rem 1.5rem;
+  border: 4px solid var(--nb-black);
+  border-radius: 0;
+  font-weight: 700;
+}
+
+.button {
+  background: var(--nb-black);
+  color: #FFFFFF;
+  box-shadow: 4px 4px 0 var(--nb-blue);
+  transition: transform 100ms ease, box-shadow 100ms ease;
+}
+
+.button:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 6px 6px 0 var(--nb-blue);
+}
+
+.button:active {
+  transform: translate(4px, 4px);
+  box-shadow: 0 0 0 var(--nb-blue);
+}
+
+/* Black ring stays visible on paper and on every colour block */
+.button:focus-visible,
+.input:focus-visible {
+  outline: 4px solid var(--nb-black);
+  outline-offset: 4px;
+}
+
+.input {
+  background: #FFFFFF;
+  color: var(--nb-black);
+  font-family: ui-monospace, monospace;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button,
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
   }
 }

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Code2, Download, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { CheckCircle2, Code2, Download, FilePenLine, RefreshCw, Trash2 } from "lucide-react";
 import { api, type TailoredResumeItem } from "@/api/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -75,9 +75,9 @@ export function ResumeStudioPage() {
 
   return (
     <div className="space-y-8">
-      <div className="border-b border-zinc-800/80 pb-5">
-        <h1 className="text-2xl font-semibold tracking-tight text-zinc-100">Resume Studio</h1>
-        <p className="text-sm text-zinc-400 mt-1">
+      <div className="border-b border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] pb-5">
+        <h1 className="text-2xl font-semibold tracking-tight text-[#000000]">Resume Studio</h1>
+        <p className="text-sm text-[#1F1F1F] mt-1">
           Generate job-specific or general-purpose ATS resumes using Jake&apos;s LaTeX template,
           strictly grounded in verified candidate facts.
         </p>
@@ -86,19 +86,19 @@ export function ResumeStudioPage() {
       {error && (
         <div
           role="alert"
-          className="rounded-md border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300"
+          className="rounded-none border-[3px] border-[#000000] bg-[#FF5252] px-4 py-3 text-sm text-[#000000]"
         >
           {error}
         </div>
       )}
 
-      <section className="rounded-lg border border-zinc-800/80 bg-[#11141a] p-5 space-y-4">
+      <section className="rounded-none border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] bg-[#FFFFFF] p-5 space-y-4">
         <div className="flex flex-wrap items-center gap-3">
           <select
             aria-label="Select saved job"
             value={selectedJobId}
             onChange={(e) => setSelectedJobId(e.target.value)}
-            className="h-9 flex-1 min-w-[220px] rounded-md border border-zinc-800 bg-[#0b0d10] px-3 text-sm text-zinc-100 focus:border-sky-500 focus:outline-none"
+            className="h-9 flex-1 min-w-[220px] rounded-none border-[3px] border-[#000000] bg-[#FFFBEB] px-3 text-sm text-[#000000] focus:border-[#000000] focus:outline-4 focus:outline-[#000000] focus:outline-none"
           >
             <option value="">General-purpose (or paste JD below)...</option>
             {jobs.map((j) => (
@@ -112,7 +112,7 @@ export function ResumeStudioPage() {
             aria-label="Select resume template"
             value={template}
             onChange={(e) => setTemplate(e.target.value)}
-            className="h-9 rounded-md border border-zinc-800 bg-[#0b0d10] px-3 text-sm text-zinc-100 focus:border-sky-500 focus:outline-none"
+            className="h-9 rounded-none border-[3px] border-[#000000] bg-[#FFFBEB] px-3 text-sm text-[#000000] focus:border-[#000000] focus:outline-4 focus:outline-[#000000] focus:outline-none"
           >
             <option value="jakes_resume">Jake&apos;s Resume (LaTeX PDF)</option>
             <option value="ats_single_column">ATS Single Column (DOCX)</option>
@@ -122,8 +122,8 @@ export function ResumeStudioPage() {
             disabled={generateMutation.isPending}
             onClick={() => generateMutation.mutate()}
           >
-            <Sparkles className="h-4 w-4" />
-            {generateMutation.isPending ? "Compiling..." : "Generate Resume"}
+            <FilePenLine className="h-4 w-4" />
+            {generateMutation.isPending ? "Compiling…" : "Generate Resume"}
           </Button>
         </div>
 
@@ -133,17 +133,17 @@ export function ResumeStudioPage() {
             placeholder="Optional: paste a job description here to tailor for a specific role (leave blank for a general-purpose verified resume)..."
             value={customJd}
             onChange={(e) => setCustomJd(e.target.value)}
-            className="w-full rounded-md border border-zinc-800 bg-[#0b0d10] p-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
+            className="w-full rounded-none border-[3px] border-[#000000] bg-[#FFFBEB] p-3 text-xs text-[#000000] placeholder:text-[#1F1F1F] focus:border-[#000000] focus:outline-4 focus:outline-[#000000] focus:outline-none"
           />
         )}
       </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <section className="rounded-lg border border-zinc-800/80 bg-[#11141a] p-5 space-y-3">
-          <h2 className="text-base font-medium text-zinc-100">
+        <section className="rounded-none border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] bg-[#FFFFFF] p-5 space-y-3">
+          <h2 className="text-base font-medium text-[#000000]">
             Versions ({tailoredList.length})
           </h2>
-          <div className="divide-y divide-zinc-800/60">
+          <div className="divide-y divide-[#000000]">
             {tailoredList.map((item) => (
               <div key={item.id} className="py-2.5 flex items-center justify-between gap-2">
                 <button
@@ -152,17 +152,17 @@ export function ResumeStudioPage() {
                     setSelectedResume(item);
                     setTexSource(null);
                   }}
-                  className="flex-1 text-left hover:bg-zinc-900/50 rounded px-2 py-1 cursor-pointer min-w-0"
+                  className="flex-1 text-left hover:bg-[#FFFBEB]/50 rounded px-2 py-1 cursor-pointer min-w-0"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-zinc-100">
+                    <span className="text-sm font-medium text-[#000000]">
                       v{item.version} ({item.template})
                     </span>
                     <Badge variant={item.has_pdf ? "verified" : "unverified"}>
                       {item.has_pdf ? "PDF Ready" : "DOCX"}
                     </Badge>
                   </div>
-                  <div className="text-xs text-zinc-400 truncate mt-0.5">
+                  <div className="text-xs text-[#1F1F1F] truncate mt-0.5">
                     {item.job_id ? `Job: ${item.job_id}` : "General-purpose"}
                   </div>
                 </button>
@@ -172,24 +172,24 @@ export function ResumeStudioPage() {
                   aria-label="Delete resume version"
                   onClick={() => deleteMutation.mutate(item.id)}
                 >
-                  <Trash2 className="h-3.5 w-3.5 text-zinc-400 hover:text-red-400" />
+                  <Trash2 className="h-3.5 w-3.5 text-[#1F1F1F] hover:text-[#000000]" />
                 </Button>
               </div>
             ))}
           </div>
         </section>
 
-        <section className="lg:col-span-2 rounded-lg border border-zinc-800/80 bg-[#11141a] p-6 space-y-5">
+        <section className="lg:col-span-2 rounded-none border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] bg-[#FFFFFF] p-6 space-y-5">
           {!active ? (
-            <div className="text-sm text-zinc-500 py-8 text-center">
+            <div className="text-sm text-[#1F1F1F] py-8 text-center">
               Click &ldquo;Generate Resume&rdquo; to compile your LaTeX PDF and preview verified
               claims.
             </div>
           ) : (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 pb-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] pb-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-base font-medium text-zinc-100">
+                  <h2 className="text-base font-medium text-[#000000]">
                     Resume v{active.version}
                   </h2>
                   <Badge variant="verified">
@@ -268,29 +268,29 @@ export function ResumeStudioPage() {
               </div>
 
               {active.validation_report_json?.latex_error && (
-                <div className="rounded border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-300">
+                <div className="rounded border-[3px] border-[#000000] bg-[#FF9800] p-3 text-xs text-[#000000]">
                   LaTeX compilation notice: {active.validation_report_json.latex_error}
                 </div>
               )}
 
               {texSource !== null && (
-                <pre className="max-h-72 overflow-y-auto rounded border border-zinc-800 bg-[#0b0d10] p-3 text-xs font-mono text-zinc-300">
+                <pre className="max-h-72 overflow-y-auto rounded border-[3px] border-[#000000] bg-[#FFFBEB] p-3 text-xs font-mono text-[#1F1F1F]">
                   {texSource}
                 </pre>
               )}
 
               {active.content_json.summary && (
                 <div>
-                  <h3 className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+                  <h3 className="text-xs font-medium text-[var(--label-2)]">
                     Summary
                   </h3>
-                  <p className="text-sm text-zinc-200 mt-1">{active.content_json.summary}</p>
+                  <p className="text-sm text-[#000000] mt-1">{active.content_json.summary}</p>
                 </div>
               )}
 
               {active.content_json.skills && active.content_json.skills.length > 0 && (
                 <div>
-                  <h3 className="text-xs font-medium uppercase tracking-wider text-zinc-400 mb-1.5">
+                  <h3 className="text-xs font-medium text-[var(--label-2)] mb-1.5">
                     Included Verified Skills
                   </h3>
                   <div className="flex flex-wrap gap-1.5">
@@ -305,19 +305,19 @@ export function ResumeStudioPage() {
 
               {active.content_json.experiences && active.content_json.experiences.length > 0 && (
                 <div className="space-y-3">
-                  <h3 className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+                  <h3 className="text-xs font-medium text-[var(--label-2)]">
                     Experience
                   </h3>
                   {active.content_json.experiences.map((exp, i) => (
-                    <div key={i} className="rounded border border-zinc-800/70 bg-[#0b0d10] p-3">
-                      <div className="text-sm font-medium text-zinc-100">
+                    <div key={i} className="rounded border-[3px] border-[#000000] bg-[#FFFBEB] p-3">
+                      <div className="text-sm font-medium text-[#000000]">
                         {exp.role} — {exp.organization}
                       </div>
-                      <ul className="mt-2 space-y-1 text-xs text-zinc-300">
+                      <ul className="mt-2 space-y-1 text-xs text-[#1F1F1F]">
                         {exp.bullets.map((b, j) => (
                           <li key={j}>
                             • {b.text}{" "}
-                            <span className="text-sky-400/80">
+                            <span className="text-[#000000] font-bold">
                               [facts: {b.source_fact_ids.length}]
                             </span>
                           </li>
@@ -330,17 +330,17 @@ export function ResumeStudioPage() {
 
               {active.content_json.projects && active.content_json.projects.length > 0 && (
                 <div className="space-y-3">
-                  <h3 className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+                  <h3 className="text-xs font-medium text-[var(--label-2)]">
                     Projects
                   </h3>
                   {active.content_json.projects.map((proj, i) => (
-                    <div key={i} className="rounded border border-zinc-800/70 bg-[#0b0d10] p-3">
-                      <div className="text-sm font-medium text-zinc-100">{proj.name}</div>
-                      <ul className="mt-2 space-y-1 text-xs text-zinc-300">
+                    <div key={i} className="rounded border-[3px] border-[#000000] bg-[#FFFBEB] p-3">
+                      <div className="text-sm font-medium text-[#000000]">{proj.name}</div>
+                      <ul className="mt-2 space-y-1 text-xs text-[#1F1F1F]">
                         {proj.bullets.map((b, j) => (
                           <li key={j}>
                             • {b.text}{" "}
-                            <span className="text-sky-400/80">
+                            <span className="text-[#000000] font-bold">
                               [facts: {b.source_fact_ids.length}]
                             </span>
                           </li>

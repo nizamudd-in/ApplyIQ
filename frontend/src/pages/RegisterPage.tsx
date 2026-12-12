@@ -31,27 +31,29 @@ export function RegisterPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#0b0d10] px-4">
-      <div className="w-full max-w-md rounded-xl border border-zinc-800/80 bg-[#11141a] p-8 shadow-2xl">
-        <div className="flex items-center gap-2.5 mb-6">
-          <div className="h-9 w-9 rounded-lg bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400">
+    <div className="min-h-screen flex items-center justify-center bg-[#FFFBEB] px-4 py-8">
+      <div className="w-full max-w-md border-4 border-[#000000] bg-[#FFFFFF] p-8 shadow-[8px_8px_0_#000000]">
+        <div className="flex items-center gap-3 mb-6">
+          <div className="h-11 w-11 border-[3px] border-[#000000] bg-[#FFEB3B] shadow-[4px_4px_0_#000000] flex items-center justify-center text-[#000000]">
             <ShieldCheck className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-lg font-semibold text-zinc-100">AI JobPilot</h1>
-            <p className="text-xs text-zinc-400">Fact-grounded application copilot</p>
+            <h1 className="text-xl font-bold text-[#000000]">AI JobPilot</h1>
+            <p className="text-xs font-bold text-[#000000]">
+              <span className="highlight">Fact-grounded application copilot</span>
+            </p>
           </div>
         </div>
 
-        <h2 className="text-xl font-semibold text-zinc-100 mb-1">Create account</h2>
-        <p className="text-sm text-zinc-400 mb-6">
+        <h2 className="text-2xl font-bold text-[#000000] mb-1">Create account</h2>
+        <p className="text-sm text-[#1F1F1F] mb-6">
           Start building your verified candidate profile.
         </p>
 
         {error && (
           <div
             role="alert"
-            className="mb-4 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300"
+            className="mb-4 border-[3px] border-[#000000] bg-[#FF5252] px-3 py-2 text-sm font-bold text-[#000000] shadow-[4px_4px_0_#000000]"
           >
             {error}
           </div>
@@ -59,7 +61,7 @@ export function RegisterPage() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="fullName" className="block text-xs font-medium text-zinc-300 mb-1.5">
+            <label htmlFor="fullName" className="block text-xs font-bold text-[#000000] mb-1.5">
               Full name
             </label>
             <Input
@@ -72,7 +74,7 @@ export function RegisterPage() {
             />
           </div>
           <div>
-            <label htmlFor="email" className="block text-xs font-medium text-zinc-300 mb-1.5">
+            <label htmlFor="email" className="block text-xs font-bold text-[#000000] mb-1.5">
               Email
             </label>
             <Input
@@ -86,7 +88,7 @@ export function RegisterPage() {
             />
           </div>
           <div>
-            <label htmlFor="password" className="block text-xs font-medium text-zinc-300 mb-1.5">
+            <label htmlFor="password" className="block text-xs font-bold text-[#000000] mb-1.5">
               Password (min 8 characters)
             </label>
             <Input
@@ -101,13 +103,16 @@ export function RegisterPage() {
             />
           </div>
           <Button type="submit" className="w-full" disabled={loading}>
-            {loading ? "Creating account..." : "Create account"}
+            {loading ? "Creating account…" : "Create account"}
           </Button>
         </form>
 
-        <p className="mt-6 text-center text-xs text-zinc-400">
+        <p className="mt-6 text-center text-xs font-bold text-[#000000]">
           Already have an account?{" "}
-          <Link to="/login" className="text-sky-400 hover:text-sky-300 font-medium">
+          <Link
+            to="/login"
+            className="bg-[#2196F3] px-1.5 py-0.5 border-2 border-[#000000] text-[#000000] hover:bg-[#FFEB3B]"
+          >
             Sign in
           </Link>
         </p>

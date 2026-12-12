@@ -56,11 +56,11 @@ export function AnswersPage() {
 
   return (
     <div className="space-y-8">
-      <div className="border-b border-zinc-800/80 pb-5">
-        <h1 className="text-2xl font-semibold tracking-tight text-zinc-100">
+      <div className="border-b border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] pb-5">
+        <h1 className="text-2xl font-semibold tracking-tight text-[#000000]">
           Application Answers
         </h1>
-        <p className="text-sm text-zinc-400 mt-1">
+        <p className="text-sm text-[#1F1F1F] mt-1">
           AI-generated answers stay pending until you review and approve them for reuse.
           Legal/sensitive declarations always require your direct input.
         </p>
@@ -69,14 +69,14 @@ export function AnswersPage() {
       {error && (
         <div
           role="alert"
-          className="rounded-md border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300"
+          className="rounded-none border-[3px] border-[#000000] bg-[#FF5252] px-4 py-3 text-sm text-[#000000]"
         >
           {error}
         </div>
       )}
 
-      <section className="rounded-lg border border-zinc-800/80 bg-[#11141a] p-6 space-y-4">
-        <h2 className="text-base font-medium text-zinc-100">Resolve or Draft Answer</h2>
+      <section className="rounded-none border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] bg-[#FFFFFF] p-6 space-y-4">
+        <h2 className="text-base font-medium text-[#000000]">Resolve or Draft Answer</h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <Input
             placeholder="Enter application question..."
@@ -87,7 +87,7 @@ export function AnswersPage() {
           <select
             value={jobId}
             onChange={(e) => setJobId(e.target.value)}
-            className="h-9 rounded-md border border-zinc-800 bg-[#0b0d10] px-3 text-sm text-zinc-100"
+            className="h-9 rounded-none border-[3px] border-[#000000] bg-[#FFFBEB] px-3 text-sm text-[#000000]"
           >
             <option value="">No specific job</option>
             {jobs.map((j) => (
@@ -114,10 +114,10 @@ export function AnswersPage() {
           return (
             <div
               key={item.id}
-              className="rounded-lg border border-zinc-800/80 bg-[#11141a] p-5 space-y-3"
+              className="rounded-none border-[3px] border-[#000000] shadow-[6px_6px_0_#000000] bg-[#FFFFFF] p-5 space-y-3"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-sm font-medium text-zinc-100">{item.question}</div>
+                <div className="text-sm font-medium text-[#000000]">{item.question}</div>
                 <div className="flex items-center gap-2">
                   <Badge variant="neutral">{item.source_type}</Badge>
                   <Badge variant={answerBadge(item.status)}>{item.status}</Badge>
@@ -125,7 +125,7 @@ export function AnswersPage() {
               </div>
 
               {item.missing_information.length > 0 && (
-                <div className="text-xs text-amber-400">
+                <div className="text-xs text-[#000000]">
                   Needs your input ({item.missing_information.join(", ")})
                 </div>
               )}
@@ -137,7 +137,7 @@ export function AnswersPage() {
                   setDrafts((prev) => ({ ...prev, [item.id]: e.target.value }))
                 }
                 placeholder="Enter your answer..."
-                className="w-full rounded-md border border-zinc-800 bg-[#0b0d10] p-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
+                className="w-full rounded-none border-[3px] border-[#000000] bg-[#FFFBEB] p-3 text-sm text-[#000000] placeholder:text-[#1F1F1F] focus:border-[#000000] focus:outline-4 focus:outline-[#000000] focus:outline-none"
               />
 
               <div className="flex items-center justify-end gap-2">
@@ -153,7 +153,7 @@ export function AnswersPage() {
                     })
                   }
                 >
-                  <Check className="h-3.5 w-3.5 text-emerald-400" /> Approve for Reuse
+                  <Check className="h-3.5 w-3.5 text-[#000000]" /> Approve for Reuse
                 </Button>
                 <Button
                   size="sm"
@@ -162,14 +162,14 @@ export function AnswersPage() {
                     updateMutation.mutate({ id: item.id, status: "REJECTED" })
                   }
                 >
-                  <X className="h-3.5 w-3.5 text-red-400" />
+                  <X className="h-3.5 w-3.5 text-[#000000]" />
                 </Button>
                 <Button
                   size="sm"
                   variant="ghost"
                   onClick={() => deleteMutation.mutate(item.id)}
                 >
-                  <Trash2 className="h-3.5 w-3.5 text-zinc-400 hover:text-red-400" />
+                  <Trash2 className="h-3.5 w-3.5 text-[#1F1F1F] hover:text-[#000000]" />
                 </Button>
               </div>
             </div>
