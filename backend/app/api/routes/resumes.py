@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile, status
@@ -16,17 +16,21 @@ from app.schemas.resume import (
     MasterResumeResponse,
 )
 from app.schemas.tailored_resume import (
+    ATSAnalyzeRequest,
     TailoredResumeResponse,
     TailoredResumeSourceResponse,
     TailorResumeRequest,
+    UpdateTailoredResumeRequest,
 )
 from app.services.resume_parser_service import ResumeParserService
 from app.services.resume_tailoring_service import ResumeTailoringService
 from app.api.routes.tailored_resumes import (
+    analyze_tailored_resume_ats,
     delete_tailored_resume,
     download_tailored_resume,
     get_tailored_resume,
     get_tailored_resume_source,
+    update_tailored_resume,
 )
 
 router = APIRouter(prefix="/resumes", tags=["resumes"])
@@ -51,6 +55,7 @@ async def generate_resume(
         company=payload.company,
         master_resume_id=payload.master_resume_id,
         template=payload.template,
+        layout=payload.layout.model_dump() if payload.layout else None,
     )
 
 
@@ -90,6 +95,30 @@ def get_generated_resume_source(
     db: Session = Depends(get_db),
 ) -> TailoredResumeSourceResponse:
     return get_tailored_resume_source(resume_id=resume_id, current_user=current_user, db=db)
+
+
+@router.put("/generated/{resume_id}", response_model=TailoredResumeResponse)
+def update_generated_resume(
+    resume_id: UUID,
+    payload: UpdateTailoredResumeRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TailoredResumeResponse:
+    return update_tailored_resume(
+        resume_id=resume_id, payload=payload, current_user=current_user, db=db
+    )
+
+
+@router.post("/generated/{resume_id}/ats-analyze")
+def analyze_generated_resume_ats(
+    resume_id: UUID,
+    payload: ATSAnalyzeRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return analyze_tailored_resume_ats(
+        resume_id=resume_id, payload=payload, current_user=current_user, db=db
+    )
 
 
 @router.delete("/generated/{resume_id}", status_code=status.HTTP_204_NO_CONTENT)

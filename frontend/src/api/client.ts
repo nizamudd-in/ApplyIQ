@@ -214,6 +214,87 @@ export interface ApplicationAnswerItem {
   updated_at: string;
 }
 
+export interface ResumeLayoutConfig {
+  paper_size: "a4" | "letter";
+  font_size_pt: 10 | 11 | 12;
+  font_family: "serif" | "sans" | "palatino";
+  margin_in: number;
+  line_spacing: number;
+  section_order: string[];
+  hidden_sections: string[];
+}
+
+export interface ATSAnalysisReport {
+  disclaimer: string;
+  keyword_match_percent: number;
+  matched_keywords: Array<{ keyword: string; evidence_sections: string[] }>;
+  missing_keywords: string[];
+  required_skills_matched: string[];
+  required_skills_missing: string[];
+  preferred_skills_matched: string[];
+  preferred_skills_missing: string[];
+  present_headings: string[];
+  contact_ok: boolean;
+  dates_ok: boolean;
+  date_issues: string[];
+  pdf_checks: {
+    pdf_available?: boolean;
+    pdf_valid?: boolean;
+    ats_text_extractable?: boolean;
+    fonts_embedded?: boolean;
+    fonts?: string[];
+    page_count?: number;
+    page_size?: string;
+    page_overflow?: boolean;
+    reading_order_ok?: boolean;
+  };
+  checks: Array<{ name: string; passed: boolean; detail: string }>;
+}
+
+export interface TailoredResumeContentJson {
+  header?: {
+    full_name?: string;
+    email?: string;
+    phone?: string;
+    location?: string;
+    linkedin?: string;
+    github?: string;
+    website?: string;
+  };
+  layout?: ResumeLayoutConfig;
+  summary?: string;
+  summary_fact_ids?: string[];
+  skills?: Array<{ name: string; source_fact_ids: string[] }>;
+  experiences?: Array<{
+    organization: string;
+    role: string;
+    start_date?: string;
+    end_date?: string;
+    bullets: Array<{ text: string; source_fact_ids: string[]; edit_reason?: string }>;
+  }>;
+  projects?: Array<{
+    name: string;
+    description?: string;
+    technologies?: string[];
+    bullets: Array<{ text: string; source_fact_ids: string[]; edit_reason?: string }>;
+  }>;
+  education?: Array<{
+    institution: string;
+    degree?: string;
+    field_of_study?: string;
+    graduation_date?: string;
+    source_fact_ids: string[];
+  }>;
+  certifications?: Array<{
+    name: string;
+    issuer?: string;
+    issue_date?: string;
+    source_fact_ids: string[];
+  }>;
+  unsupported_requirements?: string[];
+  baseline?: Omit<TailoredResumeContentJson, "baseline" | "layout" | "header">;
+}
+
 export interface TailoredResumeItem {
   id: string;
   user_id: string;
@@ -221,47 +302,26 @@ export interface TailoredResumeItem {
   master_resume_id: string | null;
   version: number;
   template: string;
-  content_json: {
-    summary?: string;
-    summary_fact_ids?: string[];
-    skills?: Array<{ name: string; source_fact_ids: string[] }>;
-    experiences?: Array<{
-      organization: string;
-      role: string;
-      start_date?: string;
-      end_date?: string;
-      bullets: Array<{ text: string; source_fact_ids: string[]; edit_reason?: string }>;
-    }>;
-    projects?: Array<{
-      name: string;
-      description?: string;
-      technologies?: string[];
-      bullets: Array<{ text: string; source_fact_ids: string[]; edit_reason?: string }>;
-    }>;
-    education?: Array<{
-      institution: string;
-      degree?: string;
-      field_of_study?: string;
-      graduation_date?: string;
-      source_fact_ids: string[];
-    }>;
-    unsupported_requirements?: string[];
-  };
+  content_json: TailoredResumeContentJson;
   has_tex: boolean;
   has_docx: boolean;
   has_pdf: boolean;
   validation_report_json: {
     valid?: boolean;
     ungrounded_claims_stripped?: Array<{ section: string; claim: string }>;
+    claims_needing_review?: Array<{ section: string; text: string }>;
     pdf_available?: boolean;
     latex_error?: string;
     layout_validation?: {
       pdf_valid?: boolean;
       page_count?: number;
+      page_size?: string;
+      fonts_embedded?: boolean;
       page_overflow?: boolean;
       ats_text_extractable?: boolean;
       compiler?: string;
     };
+    ats_analysis?: ATSAnalysisReport;
   };
   created_at: string;
 }
@@ -444,11 +504,44 @@ export const api = {
     company?: string;
     master_resume_id?: string | null;
     template?: string;
+    layout?: ResumeLayoutConfig;
   }) =>
     request<TailoredResumeItem>("/resumes/generate", {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  updateGeneratedResume: (
+    id: string,
+    body: {
+      template?: string;
+      content_json: TailoredResumeContentJson;
+      save_as_new_version?: boolean;
+      job_description?: string;
+    }
+  ) =>
+    request<TailoredResumeItem>(`/resumes/generated/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  analyzeGeneratedResumeATS: (
+    id: string,
+    body: { job_description?: string; required_skills?: string[]; preferred_skills?: string[] }
+  ) =>
+    request<ATSAnalysisReport>(`/resumes/generated/${id}/ats-analyze`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  fetchTailoredResumePdfBlobUrl: async (id: string): Promise<string> => {
+    const { accessToken } = useAuthStore.getState();
+    const res = await fetch(`${API_BASE}/resumes/generated/${id}/download?format=pdf`, {
+      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+    });
+    if (!res.ok) {
+      throw new Error(`PDF preview unavailable (${res.status})`);
+    }
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  },
   getGeneratedResumeSource: (id: string) =>
     request<{ id: string; version: number; template: string; tex_source: string }>(
       `/resumes/generated/${id}/source`

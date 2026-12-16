@@ -5,6 +5,25 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 
+class LayoutConfig(BaseModel):
+    paper_size: str = Field(default="a4")
+    font_size_pt: int = Field(default=11)
+    font_family: str = Field(default="serif")
+    margin_in: float = Field(default=0.5)
+    line_spacing: float = Field(default=1.0)
+    section_order: list[str] = Field(
+        default_factory=lambda: [
+            "summary",
+            "education",
+            "experience",
+            "projects",
+            "skills",
+            "certifications",
+        ]
+    )
+    hidden_sections: list[str] = Field(default_factory=list)
+
+
 class TailorResumeRequest(BaseModel):
     job_id: UUID | None = None
     job_description: str = Field(default="")
@@ -12,6 +31,20 @@ class TailorResumeRequest(BaseModel):
     company: str = Field(default="", max_length=255)
     master_resume_id: UUID | None = None
     template: str = Field(default="jakes_resume", max_length=64)
+    layout: LayoutConfig | None = None
+
+
+class UpdateTailoredResumeRequest(BaseModel):
+    template: str | None = Field(default=None, max_length=64)
+    content_json: dict[str, Any]
+    save_as_new_version: bool = False
+    job_description: str = Field(default="")
+
+
+class ATSAnalyzeRequest(BaseModel):
+    job_description: str = Field(default="")
+    required_skills: list[str] = Field(default_factory=list)
+    preferred_skills: list[str] = Field(default_factory=list)
 
 
 class GroundedBullet(BaseModel):

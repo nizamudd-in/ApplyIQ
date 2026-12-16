@@ -14,7 +14,75 @@ from app.core.config import get_settings
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
 MANAGED_TEMPLATES: dict[str, Path] = {
     "jakes_resume": TEMPLATES_DIR / "jakes_resume.tex",
+    "modern_ats": TEMPLATES_DIR / "modern_ats.tex",
+    "classic_executive": TEMPLATES_DIR / "classic_executive.tex",
 }
+
+DEFAULT_SECTION_ORDER: list[str] = [
+    "summary",
+    "education",
+    "experience",
+    "projects",
+    "skills",
+    "certifications",
+]
+
+FONT_PACKAGE_MAP: dict[str, str] = {
+    "serif": "",
+    "sans": r"\IfFileExists{helvet.sty}{\usepackage{helvet}\renewcommand{\familydefault}{\sfdefault}}{}",
+    "palatino": r"\IfFileExists{mathpazo.sty}{\usepackage{mathpazo}}{}",
+}
+
+
+def normalize_layout(raw: dict[str, Any] | None) -> dict[str, Any]:
+    cfg = raw or {}
+    paper = "a4" if str(cfg.get("paper_size", "a4")).lower() == "a4" else "letter"
+    raw_pt = cfg.get("font_size_pt", 11)
+    try:
+        pt_val = int(round(float(raw_pt)))
+    except (TypeError, ValueError):
+        pt_val = 11
+    if pt_val not in (10, 11, 12):
+        pt_val = 11
+
+    font_family = str(cfg.get("font_family", "serif")).lower()
+    if font_family not in FONT_PACKAGE_MAP:
+        font_family = "serif"
+
+    try:
+        margin_in = float(cfg.get("margin_in", 0.5))
+    except (TypeError, ValueError):
+        margin_in = 0.5
+    margin_in = max(0.35, min(1.0, margin_in))
+
+    try:
+        line_spacing = float(cfg.get("line_spacing", 1.0))
+    except (TypeError, ValueError):
+        line_spacing = 1.0
+    line_spacing = max(0.9, min(1.3, line_spacing))
+
+    raw_order = cfg.get("section_order") or DEFAULT_SECTION_ORDER
+    order: list[str] = []
+    for item in raw_order:
+        key = str(item).lower()
+        if key in DEFAULT_SECTION_ORDER and key not in order:
+            order.append(key)
+    for key in DEFAULT_SECTION_ORDER:
+        if key not in order:
+            order.append(key)
+
+    raw_hidden = cfg.get("hidden_sections") or []
+    hidden = [str(s).lower() for s in raw_hidden if str(s).lower() in DEFAULT_SECTION_ORDER]
+
+    return {
+        "paper_size": paper,
+        "font_size_pt": pt_val,
+        "font_family": font_family,
+        "margin_in": round(margin_in, 2),
+        "line_spacing": round(line_spacing, 2),
+        "section_order": order,
+        "hidden_sections": hidden,
+    }
 
 LATEX_REPLACEMENTS: dict[str, str] = {
     "\\": r"\textbackslash{}",
@@ -264,14 +332,42 @@ class LatexResumeService:
             if len(lines) > 3:
                 cert_section = "\n".join(lines)
 
+        sections_map = {
+            "summary": summary_section,
+            "education": education_section,
+            "experience": experience_section,
+            "projects": projects_section,
+            "skills": skills_section,
+            "certifications": cert_section,
+        }
+
+        layout = normalize_layout(content.get("layout"))
+        hidden_set = set(layout["hidden_sections"])
+        ordered_sections = [
+            sections_map[key]
+            for key in layout["section_order"]
+            if key not in hidden_set and sections_map.get(key)
+        ]
+        sections_block = "\n\n".join(ordered_sections)
+
+        paper_opt = "a4paper" if layout["paper_size"] == "a4" else "letterpaper"
+        font_size_opt = f"{layout['font_size_pt']}pt"
+        font_pkg = FONT_PACKAGE_MAP[layout["font_family"]]
+        margin_opt = f"{layout['margin_in']:.2f}"
+        spacing_cmd = (
+            rf"\IfFileExists{{setspace.sty}}{{\setstretch{{{layout['line_spacing']:.2f}}}}}{{}}"
+            if abs(layout["line_spacing"] - 1.0) > 0.01
+            else ""
+        )
+
         rendered = (
-            template.replace("{{HEADING_BLOCK}}", heading_block)
-            .replace("{{SUMMARY_SECTION}}", summary_section)
-            .replace("{{EDUCATION_SECTION}}", education_section)
-            .replace("{{EXPERIENCE_SECTION}}", experience_section)
-            .replace("{{PROJECTS_SECTION}}", projects_section)
-            .replace("{{SKILLS_SECTION}}", skills_section)
-            .replace("{{CERTIFICATIONS_SECTION}}", cert_section)
+            template.replace("{{PAPER_SIZE}}", paper_opt)
+            .replace("{{FONT_SIZE}}", font_size_opt)
+            .replace("{{FONT_PACKAGE}}", font_pkg)
+            .replace("{{MARGIN_IN}}", margin_opt)
+            .replace("{{LINE_SPACING}}", spacing_cmd)
+            .replace("{{HEADING_BLOCK}}", heading_block)
+            .replace("{{SECTIONS_BLOCK}}", sections_block)
         )
         return rendered
 
@@ -337,13 +433,31 @@ class LatexResumeService:
             page_count = doc.page_count
             extracted_pages = [page.get_text("text").strip() for page in doc]
             full_text = "\n".join(extracted_pages).strip()
+            font_names: set[str] = set()
+            for page in doc:
+                for font_info in page.get_fonts(full=True):
+                    if len(font_info) >= 4 and font_info[3]:
+                        font_names.add(str(font_info[3]))
+            rect = doc[0].rect if page_count > 0 else None
+            page_size = "Unknown"
+            if rect is not None:
+                w_pt, h_pt = round(rect.width), round(rect.height)
+                if 590 <= w_pt <= 600 and 835 <= h_pt <= 850:
+                    page_size = "A4"
+                elif 605 <= w_pt <= 620 and 785 <= h_pt <= 800:
+                    page_size = "Letter"
+                else:
+                    page_size = f"{w_pt}x{h_pt}pt"
 
         return {
             "pdf_valid": page_count >= 1 and len(full_text) > 0,
             "page_count": page_count,
+            "page_size": page_size,
             "page_overflow": page_count > 2,
             "ats_text_extractable": len(full_text) > 20,
             "extracted_char_count": len(full_text),
+            "fonts_embedded": len(font_names) > 0,
+            "fonts": sorted(font_names),
         }
 
     @staticmethod

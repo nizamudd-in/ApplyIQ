@@ -1,0 +1,82 @@
+%-------------------------
+% Modern ATS Single-Column Resume Template (Controlled)
+% License : MIT
+%------------------------
+
+\documentclass[{{PAPER_SIZE}},{{FONT_SIZE}}]{article}
+
+\ifdefined\XeTeXrevision
+  \usepackage{fontspec}
+\else
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+\fi
+
+{{FONT_PACKAGE}}
+\usepackage{latexsym}
+\usepackage[margin={{MARGIN_IN}}in]{geometry}
+\usepackage{titlesec}
+\IfFileExists{enumitem.sty}{\usepackage{enumitem}}{}
+\usepackage[hidelinks]{hyperref}
+\usepackage[english]{babel}
+\IfFileExists{setspace.sty}{\usepackage{setspace}}{}
+\ifdefined\pdftexversion
+  \IfFileExists{glyphtounicode.tex}{\input{glyphtounicode}}{}
+\fi
+
+\pagestyle{empty}
+\urlstyle{same}
+\raggedbottom
+\raggedright
+\setlength{\tabcolsep}{0in}
+{{LINE_SPACING}}
+
+\titleformat{\section}{
+  \vspace{-3pt}\bfseries\raggedright\large
+}{}{0em}{}[\titlerule \vspace{-4pt}]
+
+\ifdefined\pdfgentounicode
+  \pdfgentounicode=1
+\fi
+
+\newcommand{\resumeItem}[1]{
+  \item\small{
+    {#1 \vspace{-2pt}}
+  }
+}
+
+\newcommand{\resumeSubheading}[4]{
+  \vspace{-2pt}\item
+    \begin{tabular*}{0.98\textwidth}[t]{l@{\extracolsep{\fill}}r}
+      \textbf{#1} & #2 \\
+      \textit{\small#3} & \textit{\small #4} \\
+    \end{tabular*}\vspace{-6pt}
+}
+
+\newcommand{\resumeProjectHeading}[2]{
+    \item
+    \begin{tabular*}{0.98\textwidth}{l@{\extracolsep{\fill}}r}
+      \small#1 & #2 \\
+    \end{tabular*}\vspace{-6pt}
+}
+
+\IfFileExists{enumitem.sty}{
+  \newcommand{\resumeSubHeadingListStart}{\begin{itemize}[leftmargin=0.12in, label={}]}
+}{
+  \newcommand{\resumeSubHeadingListStart}{\begin{list}{}{\setlength{\leftmargin}{0.12in}}}
+}
+\IfFileExists{enumitem.sty}{
+  \newcommand{\resumeSubHeadingListEnd}{\end{itemize}}
+}{
+  \newcommand{\resumeSubHeadingListEnd}{\end{list}}
+}
+\newcommand{\resumeItemListStart}{\begin{itemize}}
+\newcommand{\resumeItemListEnd}{\end{itemize}\vspace{-4pt}}
+
+\begin{document}
+
+{{HEADING_BLOCK}}
+
+{{SECTIONS_BLOCK}}
+
+\end{document}

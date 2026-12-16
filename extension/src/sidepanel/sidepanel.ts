@@ -484,7 +484,11 @@ logoutBtn.addEventListener("click", () => {
   chrome.runtime.sendMessage({ type: "SIGN_OUT" }, () => renderSession(null));
 });
 
-async function sendMessageToTabWithRetry<T>(tabId: number, message: unknown): Promise<T> {
+async function sendMessageToTabWithRetry<T>(
+  tabId: number,
+  message: unknown,
+  tabUrl?: string
+): Promise<T> {
   const sendOnce = () =>
     new Promise<T>((resolve, reject) => {
       chrome.tabs.sendMessage(tabId, message, (res) => {
@@ -499,10 +503,25 @@ async function sendMessageToTabWithRetry<T>(tabId: number, message: unknown): Pr
   try {
     return await sendOnce();
   } catch {
-    await chrome.scripting.executeScript({
-      target: { tabId },
-      files: ["content-script.js"],
-    });
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        files: ["content-script.js"],
+      });
+    } catch (injectErr) {
+      if (tabUrl && /^https?:\/\//i.test(tabUrl)) {
+        const origin = new URL(tabUrl).origin;
+        const granted = await chrome.permissions.request({ origins: [`${origin}/*`] });
+        if (granted) {
+          await chrome.scripting.executeScript({
+            target: { tabId },
+            files: ["content-script.js"],
+          });
+          return sendOnce();
+        }
+      }
+      throw injectErr;
+    }
     return sendOnce();
   }
 }
@@ -602,9 +621,11 @@ saveCtxBtn.addEventListener("click", async () => {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab?.id) throw new Error("No active tab.");
     await switchToTab(tab.id, tab.url || "", tab.title || "");
-    const res = await sendMessageToTabWithRetry<{ payload?: PageExtractionResult }>(tab.id, {
-      type: "EXTRACT_PAGE",
-    });
+    const res = await sendMessageToTabWithRetry<{ payload?: PageExtractionResult }>(
+      tab.id,
+      { type: "EXTRACT_PAGE" },
+      tab.url
+    );
     if (!res?.payload) throw new Error("Page extraction failed.");
     const extracted = res.payload;
     if (tabState) {
@@ -643,9 +664,11 @@ async function extractActiveTab(): Promise<{ tabId: number; extracted: PageExtra
     throw new Error("Cannot scan browser internal pages. Open a job posting tab.");
   }
   await switchToTab(tab.id, tab.url || "", tab.title || "");
-  const res = await sendMessageToTabWithRetry<{ payload?: PageExtractionResult }>(tab.id, {
-    type: "EXTRACT_PAGE",
-  });
+  const res = await sendMessageToTabWithRetry<{ payload?: PageExtractionResult }>(
+    tab.id,
+    { type: "EXTRACT_PAGE" },
+    tab.url
+  );
   if (!res?.payload) throw new Error("Page extraction failed.");
   const extracted = res.payload;
 
@@ -911,10 +934,14 @@ autofillBtn.addEventListener("click", async () => {
   }
 
   try {
-    const res = await sendMessageToTabWithRetry<{ payload?: AutofillReport }>(tab.id, {
-      type: "PERFORM_AUTOFILL",
-      payload: { mappings: approved, needsUserInputIds: needsInput },
-    });
+    const res = await sendMessageToTabWithRetry<{ payload?: AutofillReport }>(
+      tab.id,
+      {
+        type: "PERFORM_AUTOFILL",
+        payload: { mappings: approved, needsUserInputIds: needsInput },
+      },
+      tab.url
+    );
     const report = res?.payload;
     if (!report) return;
     const reportText = `Filled: ${report.filled.length}, Skipped: ${report.skipped.length}, Failed: ${report.failed.length}, Needs input: ${report.needs_user_input.length}. Resume: ${report.resume_attachment}. Submitted: ${report.submission_performed}.`;

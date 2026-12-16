@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -8,7 +8,12 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.core.database import get_db
 from app.models.user import User
-from app.schemas.tailored_resume import TailoredResumeResponse, TailoredResumeSourceResponse
+from app.schemas.tailored_resume import (
+    ATSAnalyzeRequest,
+    TailoredResumeResponse,
+    TailoredResumeSourceResponse,
+    UpdateTailoredResumeRequest,
+)
 from app.services.resume_document_service import ResumeDocumentService
 from app.services.resume_tailoring_service import ResumeTailoringService
 
@@ -93,6 +98,35 @@ def get_tailored_resume_source(
         version=record.version,
         template=record.template,
         tex_source=path.read_text(encoding="utf-8"),
+    )
+
+
+@router.put("/{resume_id}", response_model=TailoredResumeResponse)
+def update_tailored_resume(
+    resume_id: UUID,
+    payload: UpdateTailoredResumeRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TailoredResumeResponse:
+    return ResumeTailoringService.update_tailored_resume(
+        db, user_id=current_user.id, resume_id=resume_id, payload=payload
+    )
+
+
+@router.post("/{resume_id}/ats-analyze")
+def analyze_tailored_resume_ats(
+    resume_id: UUID,
+    payload: ATSAnalyzeRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return ResumeTailoringService.analyze_ats(
+        db,
+        user_id=current_user.id,
+        resume_id=resume_id,
+        job_description=payload.job_description,
+        required_skills=payload.required_skills,
+        preferred_skills=payload.preferred_skills,
     )
 
 

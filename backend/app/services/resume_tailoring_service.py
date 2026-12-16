@@ -6,6 +6,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.models.job import JobAnalysis
 from app.models.profile import (
     CandidateFact,
     CandidateProfile,
@@ -27,9 +28,16 @@ from app.schemas.tailored_resume import (
     GroundedSkill,
     TailoredResumeContent,
     TailoredResumeResponse,
+    UpdateTailoredResumeRequest,
 )
+from app.services.ats_analysis_service import ATSAnalysisService
 from app.services.job_service import JobService
-from app.services.latex_resume_service import LatexCompilationError, LatexResumeService
+from app.services.latex_resume_service import (
+    MANAGED_TEMPLATES,
+    LatexCompilationError,
+    LatexResumeService,
+    normalize_layout,
+)
 from app.services.openrouter_service import OpenRouterService
 from app.services.resume_document_service import ResumeDocumentService
 
@@ -350,6 +358,7 @@ class ResumeTailoringService:
         company: str = "",
         master_resume_id: UUID | None = None,
         template: str = "jakes_resume",
+        layout: dict[str, Any] | None = None,
     ) -> TailoredResumeResponse:
         job = JobService.get_job(db, user_id, job_id) if job_id is not None else None
         effective_jd = job.description if job is not None else job_description.strip()
@@ -408,6 +417,9 @@ class ResumeTailoringService:
 
         content_dict = filtered_content.model_dump()
         content_dict["header"] = header
+        content_dict["layout"] = normalize_layout(layout)
+        baseline_content = ResumeTailoringService._build_general_purpose_content(context)
+        content_dict["baseline"] = baseline_content.model_dump()
 
         # Always generate DOCX
         docx_key, soffice_pdf_key = ResumeDocumentService.generate_documents(
@@ -420,13 +432,15 @@ class ResumeTailoringService:
 
         tex_key = ""
         pdf_key = soffice_pdf_key
-        if template == "jakes_resume":
+        compiled_pdf_bytes: bytes | None = None
+        if template in MANAGED_TEMPLATES:
             tex_source = LatexResumeService.render_tex(
-                header=header, content=content_dict, template_name="jakes_resume"
+                header=header, content=content_dict, template_name=template
             )
             pdf_bytes: bytes | None = None
             try:
                 pdf_bytes, layout_report = LatexResumeService.compile_pdf(tex_source)
+                compiled_pdf_bytes = pdf_bytes
                 report["layout_validation"] = layout_report
             except LatexCompilationError as exc:
                 report["latex_error"] = str(exc)
@@ -440,7 +454,22 @@ class ResumeTailoringService:
             if latex_pdf_key is not None:
                 pdf_key = latex_pdf_key
 
+        if compiled_pdf_bytes is None and pdf_key is not None:
+            pdf_path = ResumeDocumentService.resolve_path(pdf_key)
+            if pdf_path.exists():
+                compiled_pdf_bytes = pdf_path.read_bytes()
+
+        req_skills, pref_skills = ResumeTailoringService._get_job_skills(
+            db, job.id if job is not None else None
+        )
         report["pdf_available"] = pdf_key is not None
+        report["ats_analysis"] = ATSAnalysisService.analyze(
+            content=content_dict,
+            job_description=effective_jd,
+            required_skills=req_skills,
+            preferred_skills=pref_skills,
+            pdf_bytes=compiled_pdf_bytes,
+        )
 
         record = TailoredResume(
             id=new_id,
@@ -481,6 +510,204 @@ class ResumeTailoringService:
                 status_code=status.HTTP_404_NOT_FOUND, detail="Tailored resume not found."
             )
         return record
+
+    @staticmethod
+    def _get_job_skills(db: Session, job_id: UUID | None) -> tuple[list[str], list[str]]:
+        if job_id is None:
+            return [], []
+        analysis = db.scalar(
+            select(JobAnalysis)
+            .where(JobAnalysis.job_id == job_id)
+            .order_by(JobAnalysis.created_at.desc())
+        )
+        if analysis is None:
+            return [], []
+        return list(analysis.required_skills_json or []), list(analysis.preferred_skills_json or [])
+
+    @staticmethod
+    def flag_unverified_claims(
+        content_dict: dict[str, Any], valid_fact_ids: set[str]
+    ) -> list[dict[str, str]]:
+        flagged: list[dict[str, str]] = []
+        if content_dict.get("summary"):
+            s_ids = [str(f) for f in (content_dict.get("summary_fact_ids") or [])]
+            if not any(f in valid_fact_ids for f in s_ids):
+                flagged.append({"section": "summary", "text": str(content_dict["summary"])[:120]})
+
+        for sk in content_dict.get("skills") or []:
+            ids = [str(f) for f in (sk.get("source_fact_ids") or [])]
+            if not any(f in valid_fact_ids for f in ids):
+                flagged.append({"section": "skills", "text": str(sk.get("name", ""))})
+
+        for exp in content_dict.get("experiences") or []:
+            for b in exp.get("bullets") or []:
+                ids = [str(f) for f in (b.get("source_fact_ids") or [])]
+                if not any(f in valid_fact_ids for f in ids):
+                    flagged.append({"section": "experience", "text": str(b.get("text", ""))[:120]})
+
+        for proj in content_dict.get("projects") or []:
+            for b in proj.get("bullets") or []:
+                ids = [str(f) for f in (b.get("source_fact_ids") or [])]
+                if not any(f in valid_fact_ids for f in ids):
+                    flagged.append({"section": "projects", "text": str(b.get("text", ""))[:120]})
+
+        return flagged
+
+    @staticmethod
+    def update_tailored_resume(
+        db: Session,
+        *,
+        user_id: UUID,
+        resume_id: UUID,
+        payload: UpdateTailoredResumeRequest,
+    ) -> TailoredResumeResponse:
+        existing = ResumeTailoringService.get_tailored_resume(db, user_id, resume_id)
+        template = payload.template or existing.template
+        _, _, valid_fact_ids = ResumeTailoringService._collect_verified_context(db, user_id)
+
+        updated_content = dict(payload.content_json)
+        if "baseline" not in updated_content and "baseline" in (existing.content_json or {}):
+            updated_content["baseline"] = existing.content_json["baseline"]
+        header = updated_content.get("header") or (existing.content_json or {}).get("header") or {}
+        updated_content["header"] = header
+        updated_content["layout"] = normalize_layout(updated_content.get("layout"))
+
+        flagged = ResumeTailoringService.flag_unverified_claims(updated_content, valid_fact_ids)
+        report: dict[str, Any] = dict(existing.validation_report_json or {})
+        report["claims_needing_review"] = flagged
+        report["valid"] = len(flagged) == 0
+
+        if payload.save_as_new_version:
+            version_filter = [TailoredResume.user_id == user_id]
+            if existing.job_id is not None:
+                version_filter.append(TailoredResume.job_id == existing.job_id)
+            else:
+                version_filter.append(TailoredResume.job_id.is_(None))
+            max_version = db.scalar(select(func.max(TailoredResume.version)).where(*version_filter))
+            target_version = int(max_version or 0) + 1
+            target_id = uuid4()
+        else:
+            target_version = existing.version
+            target_id = existing.id
+
+        docx_key, soffice_pdf_key = ResumeDocumentService.generate_documents(
+            user_id=user_id,
+            resume_id=target_id,
+            version=target_version,
+            header=header,
+            content=updated_content,
+        )
+
+        tex_key = ""
+        pdf_key = soffice_pdf_key
+        compiled_pdf_bytes: bytes | None = None
+        if template in MANAGED_TEMPLATES:
+            tex_source = LatexResumeService.render_tex(
+                header=header, content=updated_content, template_name=template
+            )
+            pdf_bytes: bytes | None = None
+            try:
+                pdf_bytes, layout_report = LatexResumeService.compile_pdf(tex_source)
+                compiled_pdf_bytes = pdf_bytes
+                report["layout_validation"] = layout_report
+                report.pop("latex_error", None)
+            except LatexCompilationError as exc:
+                report["latex_error"] = str(exc)
+            tex_key, latex_pdf_key = LatexResumeService.store_artifacts(
+                user_id=user_id,
+                resume_id=target_id,
+                version=target_version,
+                tex_source=tex_source,
+                pdf_bytes=pdf_bytes,
+            )
+            if latex_pdf_key is not None:
+                pdf_key = latex_pdf_key
+
+        if compiled_pdf_bytes is None and pdf_key is not None:
+            pdf_path = ResumeDocumentService.resolve_path(pdf_key)
+            if pdf_path.exists():
+                compiled_pdf_bytes = pdf_path.read_bytes()
+
+        job = JobService.get_job(db, user_id, existing.job_id) if existing.job_id is not None else None
+        effective_jd = (job.description if job is not None else "") or payload.job_description.strip()
+        req_skills, pref_skills = ResumeTailoringService._get_job_skills(
+            db, job.id if job is not None else None
+        )
+        report["pdf_available"] = pdf_key is not None
+        report["ats_analysis"] = ATSAnalysisService.analyze(
+            content=updated_content,
+            job_description=effective_jd,
+            required_skills=req_skills,
+            preferred_skills=pref_skills,
+            pdf_bytes=compiled_pdf_bytes,
+        )
+
+        if payload.save_as_new_version:
+            record = TailoredResume(
+                id=target_id,
+                user_id=user_id,
+                job_id=existing.job_id,
+                master_resume_id=existing.master_resume_id,
+                version=target_version,
+                template=template,
+                content_json=updated_content,
+                tex_storage_key=tex_key,
+                docx_storage_key=docx_key,
+                pdf_storage_key=pdf_key,
+                validation_report_json=report,
+            )
+            db.add(record)
+            db.commit()
+            db.refresh(record)
+            return ResumeTailoringService.to_response(record)
+
+        existing.template = template
+        existing.content_json = updated_content
+        existing.tex_storage_key = tex_key
+        existing.docx_storage_key = docx_key
+        existing.pdf_storage_key = pdf_key
+        existing.validation_report_json = report
+        db.commit()
+        db.refresh(existing)
+        return ResumeTailoringService.to_response(existing)
+
+    @staticmethod
+    def analyze_ats(
+        db: Session,
+        *,
+        user_id: UUID,
+        resume_id: UUID,
+        job_description: str = "",
+        required_skills: list[str] | None = None,
+        preferred_skills: list[str] | None = None,
+    ) -> dict[str, Any]:
+        record = ResumeTailoringService.get_tailored_resume(db, user_id, resume_id)
+        job = JobService.get_job(db, user_id, record.job_id) if record.job_id is not None else None
+        effective_jd = job_description.strip() or (job.description if job is not None else "")
+        req_skills, pref_skills = ResumeTailoringService._get_job_skills(
+            db, job.id if job is not None else None
+        )
+        req = required_skills or req_skills
+        pref = preferred_skills or pref_skills
+
+        pdf_bytes: bytes | None = None
+        if record.pdf_storage_key:
+            pdf_path = ResumeDocumentService.resolve_path(record.pdf_storage_key)
+            if pdf_path.exists():
+                pdf_bytes = pdf_path.read_bytes()
+
+        analysis = ATSAnalysisService.analyze(
+            content=record.content_json or {},
+            job_description=effective_jd,
+            required_skills=req,
+            preferred_skills=pref,
+            pdf_bytes=pdf_bytes,
+        )
+        report = dict(record.validation_report_json or {})
+        report["ats_analysis"] = analysis
+        record.validation_report_json = report
+        db.commit()
+        return analysis
 
     @staticmethod
     def delete_tailored_resume(db: Session, user_id: UUID, resume_id: UUID) -> None:

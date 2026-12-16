@@ -5,7 +5,7 @@
 % License : MIT
 %------------------------
 
-\documentclass[letterpaper,11pt]{article}
+\documentclass[{{PAPER_SIZE}},{{FONT_SIZE}}]{article}
 
 \ifdefined\XeTeXrevision
   \usepackage{fontspec}
@@ -14,8 +14,9 @@
   \usepackage[T1]{fontenc}
 \fi
 
+{{FONT_PACKAGE}}
 \usepackage{latexsym}
-\IfFileExists{fullpage.sty}{\usepackage[empty]{fullpage}}{\usepackage[margin=0.5in]{geometry}}
+\usepackage[margin={{MARGIN_IN}}in]{geometry}
 \usepackage{titlesec}
 \IfFileExists{marvosym.sty}{\usepackage{marvosym}}{}
 \usepackage[usenames,dvipsnames]{color}
@@ -25,6 +26,7 @@
 \usepackage{fancyhdr}
 \usepackage[english]{babel}
 \IfFileExists{tabularx.sty}{\usepackage{tabularx}}{}
+\IfFileExists{setspace.sty}{\usepackage{setspace}}{}
 \ifdefined\pdftexversion
   \IfFileExists{glyphtounicode.tex}{\input{glyphtounicode}}{}
 \fi
@@ -35,20 +37,10 @@
 \renewcommand{\headrulewidth}{0pt}
 \renewcommand{\footrulewidth}{0pt}
 
-% Adjust margins (only needed when fullpage.sty is active; geometry sets 0.5in otherwise)
-\IfFileExists{fullpage.sty}{
-  \addtolength{\oddsidemargin}{-0.5in}
-  \addtolength{\evensidemargin}{-0.5in}
-  \addtolength{\textwidth}{1in}
-  \addtolength{\topmargin}{-.5in}
-  \addtolength{\textheight}{1.0in}
-}{}
-
-\urlstyle{same}
-
 \raggedbottom
 \raggedright
 \setlength{\tabcolsep}{0in}
+{{LINE_SPACING}}
 
 % Sections formatting
 \titleformat{\section}{
@@ -114,17 +106,7 @@
 
 {{HEADING_BLOCK}}
 
-{{SUMMARY_SECTION}}
-
-{{EDUCATION_SECTION}}
-
-{{EXPERIENCE_SECTION}}
-
-{{PROJECTS_SECTION}}
-
-{{SKILLS_SECTION}}
-
-{{CERTIFICATIONS_SECTION}}
+{{SECTIONS_BLOCK}}
 
 %-------------------------------------------
 \end{document}
