@@ -19,7 +19,7 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: {
       input: {
-        popup: path.resolve(__dirname, "src/popup/popup.html"),
+        sidepanel: path.resolve(__dirname, "src/sidepanel/sidepanel.html"),
         "service-worker": path.resolve(__dirname, "src/background/service-worker.ts"),
       },
       output: {

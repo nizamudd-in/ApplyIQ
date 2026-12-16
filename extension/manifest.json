@@ -3,15 +3,17 @@
   "name": "AI JobPilot",
   "version": "0.1.0",
   "description": "One-click, fact-grounded job application assistant. Never submits automatically.",
-  "permissions": ["activeTab", "scripting", "storage"],
+  "permissions": ["activeTab", "scripting", "storage", "sidePanel", "tabs"],
   "host_permissions": ["http://localhost:8000/*", "http://127.0.0.1:8000/*"],
   "optional_host_permissions": ["http://localhost/*", "http://127.0.0.1/*", "https://*/*"],
   "background": {
     "service_worker": "service-worker.js",
     "type": "module"
   },
+  "side_panel": {
+    "default_path": "src/sidepanel/sidepanel.html"
+  },
   "action": {
-    "default_popup": "src/popup/popup.html",
     "default_title": "AI JobPilot"
   }
 }

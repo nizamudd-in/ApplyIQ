@@ -9,6 +9,29 @@ interface SessionData {
 
 const SESSION_KEY = "jobpilot_ext_session";
 const TAB_CTX_PREFIX = "jobpilot_tab_ctx_";
+const PANEL_STATE_PREFIX = "jobpilot_panel_state_";
+
+export function configureSidePanelBehavior(): void {
+  if (typeof chrome !== "undefined" && chrome.sidePanel?.setPanelBehavior) {
+    chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {
+      // Ignore if sidePanel API is unavailable in the current environment
+    });
+  }
+}
+
+configureSidePanelBehavior();
+
+if (typeof chrome !== "undefined" && chrome.runtime?.onInstalled) {
+  chrome.runtime.onInstalled.addListener(() => {
+    configureSidePanelBehavior();
+  });
+}
+
+if (typeof chrome !== "undefined" && chrome.runtime?.onStartup) {
+  chrome.runtime.onStartup.addListener(() => {
+    configureSidePanelBehavior();
+  });
+}
 
 interface TabContextMeta {
   contextId: string;
@@ -40,7 +63,7 @@ async function saveTabContext(tabId: number | undefined, ctx: TabContextMeta): P
 
 if (typeof chrome !== "undefined" && chrome.tabs?.onRemoved) {
   chrome.tabs.onRemoved.addListener((tabId) => {
-    chrome.storage.local.remove(`${TAB_CTX_PREFIX}${tabId}`);
+    chrome.storage.local.remove([`${TAB_CTX_PREFIX}${tabId}`, `${PANEL_STATE_PREFIX}${tabId}`]);
   });
 }
 
