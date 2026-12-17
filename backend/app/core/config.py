@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     openrouter_default_model: str = Field(
         default="openai/gpt-4o-mini", alias="OPENROUTER_DEFAULT_MODEL"
     )
+    openrouter_fallback_model: str = Field(default="", alias="OPENROUTER_FALLBACK_MODEL")
     openrouter_extraction_model: str = Field(default="", alias="OPENROUTER_EXTRACTION_MODEL")
     openrouter_analysis_model: str = Field(default="", alias="OPENROUTER_ANALYSIS_MODEL")
     openrouter_resume_model: str = Field(default="", alias="OPENROUTER_RESUME_MODEL")

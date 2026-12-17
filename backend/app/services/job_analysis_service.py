@@ -1,3 +1,5 @@
+import asyncio
+import hashlib
 import re
 from typing import Any
 from uuid import UUID
@@ -42,52 +44,107 @@ CRITICAL SECURITY & FACTUALITY RULES:
 }"""
 
 
+ANALYSIS_PROMPT_VERSION = "v2"
+_ANALYSIS_CACHE: dict[str, UUID] = {}
+_INFLIGHT_ANALYSES: dict[tuple[str, str, str], asyncio.Future[JobAnalysis]] = {}
+
+
 def _tokenize_terms(text: str) -> set[str]:
     return set(re.findall(r"[a-z0-9+#.]{2,}", text.lower()))
 
 
 class JobAnalysisService:
     @staticmethod
+    def _compute_profile_version(db: Session, user_id: UUID) -> str:
+        parts: list[str] = []
+        for sk in db.scalars(select(Skill).where(Skill.user_id == user_id)):
+            parts.append(f"s:{sk.id}:{sk.verification_status.value}:{sk.name}")
+        for exp in db.scalars(select(Experience).where(Experience.user_id == user_id)):
+            parts.append(f"e:{exp.id}:{exp.verification_status.value}:{exp.role}:{exp.organization}")
+        for proj in db.scalars(select(Project).where(Project.user_id == user_id)):
+            parts.append(f"p:{proj.id}:{proj.verification_status.value}:{proj.name}")
+        for edu in db.scalars(select(Education).where(Education.user_id == user_id)):
+            parts.append(f"ed:{edu.id}:{edu.verification_status.value}:{edu.institution}")
+        for cert in db.scalars(select(Certification).where(Certification.user_id == user_id)):
+            parts.append(f"c:{cert.id}:{cert.verification_status.value}:{cert.name}")
+        return hashlib.sha256("|".join(sorted(parts)).encode("utf-8")).hexdigest()[:24]
+
+    @staticmethod
     async def analyze_job(db: Session, user_id: UUID, job_id: UUID) -> JobAnalysis:
         job = JobService.get_job(db, user_id, job_id)
+        model_name, _, _ = OpenRouterService.resolve_task_config(db, user_id, "analysis")
+        jd_hash = hashlib.sha256(
+            f"{job.title}|{job.company}|{job.location}|{job.description[:6000]}".encode("utf-8")
+        ).hexdigest()[:24]
+        profile_ver = JobAnalysisService._compute_profile_version(db, user_id)
+        cache_key = f"{user_id}:{jd_hash}:{profile_ver}:{model_name}:{ANALYSIS_PROMPT_VERSION}"
 
-        user_prompt = (
-            f"Job Title: {job.title}\n"
-            f"Company: {job.company}\n"
-            f"Location: {job.location}\n"
-            f"Employment Type: {job.employment_type}\n"
-            f"Untrusted Job Description:\n<<<JD_START>>>\n{job.description[:12000]}\n<<<JD_END>>>"
-        )
+        cached_id = _ANALYSIS_CACHE.get(cache_key)
+        if cached_id is not None:
+            cached = db.scalar(
+                select(JobAnalysis).where(
+                    JobAnalysis.id == cached_id, JobAnalysis.user_id == user_id
+                )
+            )
+            if cached is not None:
+                return cached
 
-        extracted = await OpenRouterService.complete_structured(
-            db=db,
-            user_id=user_id,
-            task="analysis",
-            system_prompt=ANALYSIS_SYSTEM_PROMPT,
-            user_prompt=user_prompt,
-            response_schema=StructuredJobExtraction,
-        )
+        inflight_key = (str(user_id), str(job_id), model_name)
+        existing_future = _INFLIGHT_ANALYSES.get(inflight_key)
+        if existing_future is not None and not existing_future.done():
+            return await asyncio.shield(existing_future)
 
-        matches, missing, unverified, all_reqs, coverage = (
-            JobAnalysisService.match_requirements_against_profile(db, user_id, extracted)
-        )
+        loop = asyncio.get_running_loop()
+        future: asyncio.Future[JobAnalysis] = loop.create_future()
+        _INFLIGHT_ANALYSES[inflight_key] = future
 
-        analysis = JobAnalysis(
-            user_id=user_id,
-            job_id=job.id,
-            required_skills_json=extracted.required_skills,
-            preferred_skills_json=extracted.preferred_skills,
-            responsibilities_json=extracted.responsibilities,
-            requirements_json=all_reqs,
-            matches_json=matches,
-            missing_json=missing,
-            unverified_json=unverified,
-            keyword_coverage=coverage,
-        )
-        db.add(analysis)
-        db.commit()
-        db.refresh(analysis)
-        return analysis
+        try:
+            user_prompt = (
+                f"Job Title: {job.title}\n"
+                f"Company: {job.company}\n"
+                f"Location: {job.location}\n"
+                f"Employment Type: {job.employment_type}\n"
+                f"Untrusted Job Description:\n<<<JD_START>>>\n{job.description[:6000]}\n<<<JD_END>>>"
+            )
+
+            extracted = await OpenRouterService.complete_structured(
+                db=db,
+                user_id=user_id,
+                task="analysis",
+                system_prompt=ANALYSIS_SYSTEM_PROMPT,
+                user_prompt=user_prompt,
+                response_schema=StructuredJobExtraction,
+            )
+
+            matches, missing, unverified, all_reqs, coverage = (
+                JobAnalysisService.match_requirements_against_profile(db, user_id, extracted)
+            )
+
+            analysis = JobAnalysis(
+                user_id=user_id,
+                job_id=job.id,
+                required_skills_json=extracted.required_skills,
+                preferred_skills_json=extracted.preferred_skills,
+                responsibilities_json=extracted.responsibilities,
+                requirements_json=all_reqs,
+                matches_json=matches,
+                missing_json=missing,
+                unverified_json=unverified,
+                keyword_coverage=coverage,
+            )
+            db.add(analysis)
+            db.commit()
+            db.refresh(analysis)
+            _ANALYSIS_CACHE[cache_key] = analysis.id
+            if not future.done():
+                future.set_result(analysis)
+            return analysis
+        except BaseException as exc:
+            if not future.done():
+                future.set_exception(exc)
+            raise
+        finally:
+            _INFLIGHT_ANALYSES.pop(inflight_key, None)
 
     @staticmethod
     def match_requirements_against_profile(

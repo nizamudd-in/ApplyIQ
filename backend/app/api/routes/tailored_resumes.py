@@ -35,7 +35,7 @@ def get_tailored_resume(
     db: Session = Depends(get_db),
 ) -> TailoredResumeResponse:
     record = ResumeTailoringService.get_tailored_resume(db, current_user.id, resume_id)
-    return ResumeTailoringService.to_response(record)
+    return ResumeTailoringService.to_response(record, db=db)
 
 
 @router.get("/{resume_id}/download")
@@ -54,7 +54,7 @@ def download_tailored_resume(
             )
         path = ResumeDocumentService.resolve_path(record.pdf_storage_key)
         media_type = "application/pdf"
-        filename = f"tailored_resume_v{record.version}.pdf"
+        filename = ResumeTailoringService.get_download_filename(db, record, "pdf")
     elif format == "tex":
         if not record.tex_storage_key:
             raise HTTPException(
@@ -63,11 +63,11 @@ def download_tailored_resume(
             )
         path = ResumeDocumentService.resolve_path(record.tex_storage_key)
         media_type = "application/x-tex"
-        filename = f"tailored_resume_v{record.version}.tex"
+        filename = ResumeTailoringService.get_download_filename(db, record, "tex")
     else:
         path = ResumeDocumentService.resolve_path(record.docx_storage_key)
         media_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        filename = f"tailored_resume_v{record.version}.docx"
+        filename = ResumeTailoringService.get_download_filename(db, record, "docx")
 
     if not path.exists():
         raise HTTPException(

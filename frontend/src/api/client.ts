@@ -299,6 +299,8 @@ export interface TailoredResumeItem {
   id: string;
   user_id: string;
   job_id: string | null;
+  job_title?: string;
+  company?: string;
   master_resume_id: string | null;
   version: number;
   template: string;
@@ -562,11 +564,14 @@ export const api = {
     if (!res.ok) {
       throw new Error(`Download failed (${res.status})`);
     }
+    const cd = res.headers.get("content-disposition") || "";
+    const match = cd.match(/filename="?([^";]+)"?/i);
+    const resolvedName = match?.[1] || filename;
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = filename;
+    a.download = resolvedName;
     a.click();
     URL.revokeObjectURL(url);
   },

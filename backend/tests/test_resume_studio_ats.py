@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 
 from app.services.ats_analysis_service import ATS_DISCLAIMER, ATSAnalysisService
 from app.services.latex_resume_service import LatexResumeService
+from app.services.resume_tailoring_service import build_resume_filename
 
 
 def _register(client: TestClient, email: str) -> str:
@@ -215,3 +216,41 @@ def test_studio_edit_versioning_ats_endpoint_and_access_control(client: TestClie
         json={"job_description": "Python"},
     )
     assert bob_ats.status_code == 404
+
+
+def test_resume_download_filename_uses_company_and_post(client: TestClient) -> None:
+    assert (
+        build_resume_filename("Acme Corp.", "Senior Backend Engineer (Python)", 2, "pdf")
+        == "Acme_Corp_Senior_Backend_Engineer_Python_v2.pdf"
+    )
+    assert build_resume_filename("", "Data Analyst", 1, "docx") == "Data_Analyst_v1.docx"
+    assert build_resume_filename("Stripe", "", 1, "tex") == "Stripe_Resume_v1.tex"
+    assert build_resume_filename("", "", 1, "pdf") == "Resume_v1.pdf"
+
+    token = _register(client, "fname_test@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    client.put(
+        "/api/v1/profile",
+        headers=headers,
+        json={"full_name": "Alex", "email": "alex@example.com", "phone": "555-0100"},
+    )
+    client.post("/api/v1/profile/skills", headers=headers, json={"name": "Python"})
+
+    gen = client.post(
+        "/api/v1/resumes/generate",
+        headers=headers,
+        json={
+            "job_title": "Staff Backend Engineer",
+            "company": "TargetCo Inc.",
+            "template": "jakes_resume",
+        },
+    )
+    assert gen.status_code == 200
+    data = gen.json()
+    assert data["job_title"] == "Staff Backend Engineer"
+    assert data["company"] == "TargetCo Inc."
+
+    dl = client.get(f"/api/v1/resumes/generated/{data['id']}/download?format=docx", headers=headers)
+    assert dl.status_code == 200
+    cd = dl.headers.get("content-disposition", "")
+    assert "TargetCo_Inc_Staff_Backend_Engineer_v1.docx" in cd

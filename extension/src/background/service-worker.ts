@@ -418,12 +418,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     )
       .then(async (res) => {
         if (!res.ok) throw new Error(`Download failed (${res.status})`);
+        const cd = res.headers.get("content-disposition") || "";
+        const match = cd.match(/filename="?([^";]+)"?/i);
         const buf = await res.arrayBuffer();
         const bytes = Array.from(new Uint8Array(buf));
         return {
           bytes,
           format: fmt,
-          filename: `tailored_resume_v${message.payload.version}.${fmt}`,
+          filename: match?.[1] || `Resume_v${message.payload.version}.${fmt}`,
         };
       })
       .then((data) => sendResponse({ ok: true, data }))

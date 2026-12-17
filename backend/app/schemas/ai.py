@@ -49,9 +49,18 @@ class AIUsageLogResponse(BaseModel):
     id: UUID
     task: str
     model: str
+    configured_model: str = ""
+    actual_model: str = ""
+    http_status: int | None = None
+    provider_error_code: str = ""
+    provider_error_message: str = ""
+    request_id: str = ""
     prompt_tokens: int
     completion_tokens: int
     latency_ms: int
+    retry_count: int = 0
+    fallback_used: bool = False
+    error_category: str = ""
     estimated_cost: float
     status: str
     created_at: datetime

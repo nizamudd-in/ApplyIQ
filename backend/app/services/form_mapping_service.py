@@ -458,7 +458,8 @@ class FormMappingService:
                     "address, city, state, country, postal_code, linkedin_url, github_url, "
                     "portfolio_url, current_company, current_job_title, education, degree, "
                     "university, graduation_year, skills, experience_years, cover_letter, or UNMAPPED). "
-                    "Never guess from generated IDs."
+                    "Never guess from generated IDs. "
+                    'Return a single JSON object: {"normalized_key": "string", "confidence": 0.0, "reason": "string"}.'
                 ),
                 user_prompt=(
                     f"Label: {field.label}\nPlaceholder: {field.placeholder}\n"

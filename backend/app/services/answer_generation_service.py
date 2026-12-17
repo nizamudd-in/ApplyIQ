@@ -77,6 +77,79 @@ def normalize_question(q: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", "", q.lower())).strip()[:512]
 
 
+def _select_relevant_context(
+    context: dict, question: str, job_title: str = "", job_desc: str = ""
+) -> dict:
+    """Select only relevant verified candidate facts to minimize prompt tokens."""
+    query_terms = set(re.findall(r"[a-z0-9+#.]{2,}", f"{question} {job_title} {job_desc[:400]}".lower()))
+
+    def _score(text: str) -> int:
+        if not query_terms:
+            return 0
+        tokens = set(re.findall(r"[a-z0-9+#.]{2,}", text.lower()))
+        return len(tokens & query_terms)
+
+    skills = sorted(
+        context.get("skills", []),
+        key=lambda s: _score(str(s.get("name", ""))),
+        reverse=True,
+    )[:15]
+
+    exps = sorted(
+        context.get("experiences", []),
+        key=lambda e: _score(f"{e.get('role', '')} {e.get('organization', '')} {e.get('description', '')}"),
+        reverse=True,
+    )[:3]
+    compact_exps = [
+        {
+            "role": e.get("role", ""),
+            "organization": e.get("organization", ""),
+            "dates": f"{e.get('start_date', '')}-{e.get('end_date', '')}".strip("-"),
+            "summary": str(e.get("description", ""))[:280],
+            "fact_ids": e.get("fact_ids", [])[:2],
+        }
+        for e in exps
+    ]
+
+    projs = sorted(
+        context.get("projects", []),
+        key=lambda p: _score(f"{p.get('name', '')} {p.get('description', '')} {' '.join(p.get('technologies', []))}"),
+        reverse=True,
+    )[:3]
+    compact_projs = [
+        {
+            "name": p.get("name", ""),
+            "technologies": (p.get("technologies") or [])[:6],
+            "summary": str(p.get("description", ""))[:220],
+            "fact_ids": p.get("fact_ids", [])[:2],
+        }
+        for p in projs
+    ]
+
+    edus = [
+        {
+            "institution": ed.get("institution", ""),
+            "degree": ed.get("degree", ""),
+            "field_of_study": ed.get("field_of_study", ""),
+            "fact_ids": ed.get("fact_ids", [])[:1],
+        }
+        for ed in context.get("education", [])[:2]
+    ]
+
+    certs = [
+        {"name": c.get("name", ""), "fact_ids": c.get("fact_ids", [])[:1]}
+        for c in context.get("certifications", [])[:3]
+    ]
+
+    return {
+        "skills": [{"name": s.get("name", ""), "fact_ids": s.get("fact_ids", [])[:1]} for s in skills],
+        "experiences": compact_exps,
+        "projects": compact_projs,
+        "education": edus,
+        "certifications": certs,
+    }
+
+
 class AnswerGenerationService:
     @staticmethod
     def detect_sensitive_category(question: str) -> str | None:
@@ -191,11 +264,15 @@ class AnswerGenerationService:
 
         # 4. AI-generated answer grounded in verified candidate evidence
         job_context = ""
+        job_title = ""
+        job_desc = ""
         if job_id is not None:
             job = JobService.get_job(db, user_id, job_id)
+            job_title = job.title
+            job_desc = job.description[:1200]
             job_context = (
                 f"Target Role: {job.title} at {job.company}\n"
-                f"Untrusted Job Description:\n<<<JD_START>>>\n{job.description[:6000]}\n<<<JD_END>>>\n"
+                f"Untrusted JD Summary:\n<<<JD_START>>>\n{job_desc}\n<<<JD_END>>>\n"
             )
 
         _, context, valid_fact_ids = ResumeTailoringService._collect_verified_context(db, user_id)
@@ -217,10 +294,11 @@ class AnswerGenerationService:
             db.refresh(record)
             return AnswerGenerationService.to_response(record)
 
+        compact_ctx = _select_relevant_context(context, question, job_title=job_title, job_desc=job_desc)
         user_prompt = (
             f"{job_context}"
             f"Untrusted Application Question:\n<<<Q_START>>>\n{question.strip()}\n<<<Q_END>>>\n\n"
-            f"Verified Candidate Facts:\n{json.dumps(context)}"
+            f"Relevant Verified Facts:\n{json.dumps(compact_ctx, separators=(',', ':'))}"
         )
 
         ai_out = await OpenRouterService.complete_structured(

@@ -103,6 +103,8 @@ class TailoredResumeResponse(BaseModel):
     id: UUID
     user_id: UUID
     job_id: UUID | None
+    job_title: str = ""
+    company: str = ""
     master_resume_id: UUID | None
     version: int
     template: str

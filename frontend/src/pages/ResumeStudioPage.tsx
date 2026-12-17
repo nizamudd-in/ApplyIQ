@@ -48,6 +48,26 @@ const DEFAULT_LAYOUT: ResumeLayoutConfig = {
   hidden_sections: [],
 };
 
+function buildResumeFilename(
+  company: string | undefined,
+  jobTitle: string | undefined,
+  version: number,
+  ext: "pdf" | "tex" | "docx"
+): string {
+  const slug = (s: string) =>
+    s
+      .trim()
+      .replace(/[^A-Za-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 40)
+      .replace(/^_+|_+$/g, "");
+  const comp = slug(company || "");
+  const post = slug(jobTitle || "");
+  const base =
+    comp && post ? `${comp}_${post}` : post ? post : comp ? `${comp}_Resume` : "Resume";
+  return `${base}_v${version}.${ext}`;
+}
+
 function mergeLayout(raw?: ResumeLayoutConfig): ResumeLayoutConfig {
   return {
     ...DEFAULT_LAYOUT,
@@ -329,7 +349,11 @@ export function ResumeStudioPage() {
                       </Badge>
                     </div>
                     <div className="text-[11px] text-[#5C4D44] truncate mt-0.5">
-                      {item.job_id ? `Job: ${item.job_id.slice(0, 8)}…` : "General-purpose"}
+                      {item.company || item.job_title
+                        ? [item.company, item.job_title].filter(Boolean).join(" — ")
+                        : item.job_id
+                          ? `Job: ${item.job_id.slice(0, 8)}…`
+                          : "General-purpose"}
                     </div>
                   </button>
                   <Button
@@ -400,7 +424,11 @@ export function ResumeStudioPage() {
                     <Button
                       size="sm"
                       onClick={() =>
-                        api.downloadTailoredResume(active.id, "pdf", `resume_v${active.version}.pdf`)
+                        api.downloadTailoredResume(
+                          active.id,
+                          "pdf",
+                          buildResumeFilename(active.company, active.job_title, active.version, "pdf")
+                        )
                       }
                     >
                       <Download className="h-3.5 w-3.5" /> PDF
@@ -411,7 +439,11 @@ export function ResumeStudioPage() {
                       size="sm"
                       variant="secondary"
                       onClick={() =>
-                        api.downloadTailoredResume(active.id, "tex", `resume_v${active.version}.tex`)
+                        api.downloadTailoredResume(
+                          active.id,
+                          "tex",
+                          buildResumeFilename(active.company, active.job_title, active.version, "tex")
+                        )
                       }
                     >
                       <Download className="h-3.5 w-3.5" /> .tex
@@ -425,7 +457,7 @@ export function ResumeStudioPage() {
                         api.downloadTailoredResume(
                           active.id,
                           "docx",
-                          `resume_v${active.version}.docx`
+                          buildResumeFilename(active.company, active.job_title, active.version, "docx")
                         )
                       }
                     >

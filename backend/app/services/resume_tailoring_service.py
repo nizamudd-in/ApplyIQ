@@ -1,4 +1,6 @@
+import hashlib
 import json
+import re
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -61,6 +63,114 @@ STRICT FACTUALITY & SECURITY RULES:
   "certifications": [{"name": "string", "issuer": "string", "issue_date": "string", "source_fact_ids": ["fact-id"]}],
   "unsupported_requirements": ["string"]
 }"""
+
+
+TAILOR_PROMPT_VERSION = "v2"
+_RESUME_CONTENT_CACHE: dict[str, TailoredResumeContent] = {}
+
+
+def _select_relevant_resume_context(context: dict[str, Any], jd_text: str) -> dict[str, Any]:
+    """Select and deduplicate relevant verified facts for resume tailoring."""
+    jd_terms = set(re.findall(r"[a-z0-9+#.]{2,}", jd_text.lower()))
+
+    def _score(text: str) -> int:
+        if not jd_terms:
+            return 0
+        return len(set(re.findall(r"[a-z0-9+#.]{2,}", text.lower())) & jd_terms)
+
+    seen_skills: set[str] = set()
+    skills_ranked = sorted(
+        context.get("skills", []),
+        key=lambda s: _score(str(s.get("name", ""))),
+        reverse=True,
+    )
+    compact_skills = []
+    for sk in skills_ranked:
+        name_low = str(sk.get("name", "")).strip().lower()
+        if not name_low or name_low in seen_skills:
+            continue
+        seen_skills.add(name_low)
+        compact_skills.append(
+            {"name": sk.get("name", ""), "fact_ids": (sk.get("fact_ids") or [])[:1]}
+        )
+        if len(compact_skills) >= 25:
+            break
+
+    exps_ranked = sorted(
+        context.get("experiences", []),
+        key=lambda e: _score(f"{e.get('role', '')} {e.get('organization', '')} {e.get('description', '')}"),
+        reverse=True,
+    )[:5]
+    compact_exps = [
+        {
+            "organization": e.get("organization", ""),
+            "role": e.get("role", ""),
+            "start_date": e.get("start_date", ""),
+            "end_date": e.get("end_date", ""),
+            "description": str(e.get("description", ""))[:450],
+            "fact_ids": (e.get("fact_ids") or [])[:2],
+        }
+        for e in exps_ranked
+    ]
+
+    projs_ranked = sorted(
+        context.get("projects", []),
+        key=lambda p: _score(f"{p.get('name', '')} {p.get('description', '')} {' '.join(p.get('technologies', []))}"),
+        reverse=True,
+    )[:4]
+    compact_projs = [
+        {
+            "name": p.get("name", ""),
+            "description": str(p.get("description", ""))[:320],
+            "technologies": (p.get("technologies") or [])[:8],
+            "fact_ids": (p.get("fact_ids") or [])[:2],
+        }
+        for p in projs_ranked
+    ]
+
+    return {
+        "skills": compact_skills,
+        "experiences": compact_exps,
+        "projects": compact_projs,
+        "education": [
+            {
+                "institution": ed.get("institution", ""),
+                "degree": ed.get("degree", ""),
+                "field_of_study": ed.get("field_of_study", ""),
+                "graduation_date": ed.get("graduation_date", ""),
+                "fact_ids": (ed.get("fact_ids") or [])[:1],
+            }
+            for ed in context.get("education", [])[:3]
+        ],
+        "certifications": [
+            {
+                "name": c.get("name", ""),
+                "issuer": c.get("issuer", ""),
+                "issue_date": c.get("issue_date", ""),
+                "fact_ids": (c.get("fact_ids") or [])[:1],
+            }
+            for c in context.get("certifications", [])[:4]
+        ],
+    }
+
+
+def _slug_part(text: str, max_len: int = 40) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9]+", "_", (text or "").strip()).strip("_")
+    return cleaned[:max_len].strip("_")
+
+
+def build_resume_filename(company: str, job_title: str, version: int, ext: str) -> str:
+    comp = _slug_part(company)
+    post = _slug_part(job_title)
+    parts = [p for p in (comp, post) if p]
+    if not parts:
+        base = "Resume"
+    elif len(parts) == 1 and comp and not post:
+        base = f"{comp}_Resume"
+    else:
+        base = "_".join(parts)
+    clean_ext = ext.lstrip(".")
+    return f"{base}_v{version}.{clean_ext}"
 
 
 class ResumeTailoringService:
@@ -386,19 +496,38 @@ class ResumeTailoringService:
             )
 
         if effective_jd:
-            user_prompt = (
-                f"Target Job: {effective_title} at {effective_company}\n"
-                f"Untrusted Job Description:\n<<<JD_START>>>\n{effective_jd[:10000]}\n<<<JD_END>>>\n\n"
-                f"Verified Candidate Facts:\n{json.dumps(context)}"
+            compact_ctx = _select_relevant_resume_context(context, effective_jd)
+            model_name, _, _ = OpenRouterService.resolve_task_config(db, user_id, "resume")
+            cache_raw = json.dumps(
+                {
+                    "u": str(user_id),
+                    "jd": effective_jd[:6000],
+                    "ctx": compact_ctx,
+                    "m": model_name,
+                    "pv": TAILOR_PROMPT_VERSION,
+                },
+                sort_keys=True,
+                separators=(",", ":"),
             )
-            generated = await OpenRouterService.complete_structured(
-                db=db,
-                user_id=user_id,
-                task="resume",
-                system_prompt=TAILOR_SYSTEM_PROMPT,
-                user_prompt=user_prompt,
-                response_schema=TailoredResumeContent,
-            )
+            cache_key = hashlib.sha256(cache_raw.encode("utf-8")).hexdigest()
+            cached_content = _RESUME_CONTENT_CACHE.get(cache_key)
+            if cached_content is not None:
+                generated = cached_content.model_copy(deep=True)
+            else:
+                user_prompt = (
+                    f"Target Job: {effective_title} at {effective_company}\n"
+                    f"Untrusted Job Description:\n<<<JD_START>>>\n{effective_jd[:6000]}\n<<<JD_END>>>\n\n"
+                    f"Relevant Verified Facts:\n{json.dumps(compact_ctx, separators=(',', ':'))}"
+                )
+                generated = await OpenRouterService.complete_structured(
+                    db=db,
+                    user_id=user_id,
+                    task="resume",
+                    system_prompt=TAILOR_SYSTEM_PROMPT,
+                    user_prompt=user_prompt,
+                    response_schema=TailoredResumeContent,
+                )
+                _RESUME_CONTENT_CACHE[cache_key] = generated.model_copy(deep=True)
         else:
             generated = ResumeTailoringService._build_general_purpose_content(context)
 
@@ -418,6 +547,10 @@ class ResumeTailoringService:
         content_dict = filtered_content.model_dump()
         content_dict["header"] = header
         content_dict["layout"] = normalize_layout(layout)
+        content_dict["target_job"] = {
+            "title": effective_title,
+            "company": effective_company,
+        }
         baseline_content = ResumeTailoringService._build_general_purpose_content(context)
         content_dict["baseline"] = baseline_content.model_dump()
 
@@ -496,7 +629,7 @@ class ResumeTailoringService:
             .where(TailoredResume.user_id == user_id)
             .order_by(TailoredResume.created_at.desc())
         )
-        return [ResumeTailoringService.to_response(r) for r in rows]
+        return [ResumeTailoringService.to_response(r, db=db) for r in rows]
 
     @staticmethod
     def get_tailored_resume(db: Session, user_id: UUID, resume_id: UUID) -> TailoredResume:
@@ -721,11 +854,37 @@ class ResumeTailoringService:
         db.commit()
 
     @staticmethod
-    def to_response(record: TailoredResume) -> TailoredResumeResponse:
+    def resolve_job_labels(db: Session, record: TailoredResume) -> tuple[str, str]:
+        target = (record.content_json or {}).get("target_job") or {}
+        title = str(target.get("title") or "").strip()
+        company = str(target.get("company") or "").strip()
+        if record.job_id is not None and (not title or not company):
+            try:
+                job = JobService.get_job(db, record.user_id, record.job_id)
+                title = title or job.title
+                company = company or job.company
+            except Exception:
+                pass
+        return title, company
+
+    @staticmethod
+    def get_download_filename(db: Session, record: TailoredResume, ext: str) -> str:
+        title, company = ResumeTailoringService.resolve_job_labels(db, record)
+        return build_resume_filename(company, title, record.version, ext)
+
+    @staticmethod
+    def to_response(record: TailoredResume, db: Session | None = None) -> TailoredResumeResponse:
+        target = (record.content_json or {}).get("target_job") or {}
+        title = str(target.get("title") or "").strip()
+        company = str(target.get("company") or "").strip()
+        if db is not None and record.job_id is not None and (not title or not company):
+            title, company = ResumeTailoringService.resolve_job_labels(db, record)
         return TailoredResumeResponse(
             id=record.id,
             user_id=record.user_id,
             job_id=record.job_id,
+            job_title=title,
+            company=company,
             master_resume_id=record.master_resume_id,
             version=record.version,
             template=record.template,

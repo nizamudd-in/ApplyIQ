@@ -1,5 +1,7 @@
 import asyncio
 import json
+import random
+import re
 import time
 from typing import TypeVar
 from uuid import UUID
@@ -124,11 +126,28 @@ class OpenRouterService:
                 detail="OPENROUTER_API_KEY is not configured on the backend.",
             )
 
-        model, temperature, max_tokens = OpenRouterService.resolve_task_config(db, user_id, task)
-        if not model:
+        configured_model, temperature, max_tokens = OpenRouterService.resolve_task_config(
+            db, user_id, task
+        )
+        if not configured_model:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"No model configured for AI task '{task}'.",
+            )
+
+        candidate_models = [configured_model]
+        for fb in (
+            settings.openrouter_fallback_model.strip(),
+            settings.openrouter_default_model.strip(),
+        ):
+            if fb and fb not in candidate_models:
+                candidate_models.append(fb)
+
+        # OpenAI/Azure reject response_format=json_object unless "json" appears in messages
+        effective_system_prompt = system_prompt
+        if "json" not in effective_system_prompt.lower() and "json" not in user_prompt.lower():
+            effective_system_prompt = (
+                f"{system_prompt.rstrip()}\n\nReturn a valid JSON object matching the requested schema."
             )
 
         url = f"{settings.openrouter_base_url.rstrip('/')}/chat/completions"
@@ -138,125 +157,231 @@ class OpenRouterService:
             "HTTP-Referer": settings.frontend_url,
             "X-Title": "AI JobPilot",
         }
-        body = {
-            "model": model,
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-            "response_format": {"type": "json_object"},
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-        }
 
-        start = time.monotonic()
         last_error = "UNKNOWN_ERROR"
-        prompt_tokens = 0
-        completion_tokens = 0
+        total_retries = 0
 
-        for attempt in range(max_retries + 1):
-            try:
-                async with httpx.AsyncClient(timeout=timeout_seconds) as client:
-                    resp = await client.post(url, headers=headers, json=body)
+        for model_idx, active_model in enumerate(candidate_models):
+            fallback_used = model_idx > 0
+            body = {
+                "model": active_model,
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+                "response_format": {"type": "json_object"},
+                "messages": [
+                    {"role": "system", "content": effective_system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+            }
+            start = time.monotonic()
+            attempts_for_model = (max_retries + 1) if model_idx == 0 else 1
 
-                if resp.status_code == 429 or resp.status_code >= 500:
-                    last_error = f"HTTP_{resp.status_code}"
-                    if attempt < max_retries:
-                        await asyncio.sleep(0.5 * (2**attempt))
+            for attempt in range(attempts_for_model):
+                prompt_tokens = 0
+                completion_tokens = 0
+                try:
+                    async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+                        resp = await client.post(url, headers=headers, json=body)
+
+                    req_id = (
+                        resp.headers.get("x-request-id")
+                        or resp.headers.get("openrouter-request-id")
+                        or ""
+                    )
+
+                    if resp.status_code == 429 or resp.status_code >= 500:
+                        last_error = f"HTTP_{resp.status_code}"
+                        err_code, err_msg = OpenRouterService._parse_provider_error(resp)
+                        is_free_rate_limited = (
+                            resp.status_code == 429
+                            and active_model.endswith(":free")
+                            and model_idx < len(candidate_models) - 1
+                        )
+                        if attempt < attempts_for_model - 1 and not is_free_rate_limited:
+                            total_retries += 1
+                            retry_after_raw = resp.headers.get("retry-after", "")
+                            try:
+                                base_delay = min(max(float(retry_after_raw), 0.2), 3.0)
+                            except ValueError:
+                                base_delay = 0.4 * (2**attempt)
+                            jitter = random.uniform(0.05, 0.25)
+                            await asyncio.sleep(base_delay + jitter)
+                            continue
+
+                        status_label = "RATE_LIMITED" if resp.status_code == 429 else "PROVIDER_ERROR"
+                        OpenRouterService._log_usage(
+                            db,
+                            user_id=user_id,
+                            task=task,
+                            configured_model=configured_model,
+                            actual_model=active_model,
+                            http_status=resp.status_code,
+                            provider_error_code=err_code,
+                            provider_error_message=err_msg,
+                            request_id=req_id,
+                            prompt_tokens=0,
+                            completion_tokens=0,
+                            latency_ms=int((time.monotonic() - start) * 1000),
+                            retry_count=total_retries,
+                            fallback_used=fallback_used,
+                            error_category=status_label,
+                            status_label=status_label,
+                        )
+                        if model_idx < len(candidate_models) - 1:
+                            break
+                        if resp.status_code == 429:
+                            raise HTTPException(
+                                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                                detail=(
+                                    f"AI model '{active_model}' is currently rate-limited (429). "
+                                    "Please wait a moment or switch to another model in AI Settings."
+                                ),
+                            )
+                        raise HTTPException(
+                            status_code=status.HTTP_502_BAD_GATEWAY,
+                            detail=f"AI provider returned status {resp.status_code}.",
+                        )
+
+                    if resp.status_code >= 400:
+                        err_code, err_msg = OpenRouterService._parse_provider_error(resp)
+                        if resp.status_code in (401, 403):
+                            status_label = "AUTH_ERROR"
+                        elif resp.status_code in (400, 422):
+                            status_label = "INVALID_REQUEST"
+                        else:
+                            status_label = "CLIENT_ERROR"
+                        OpenRouterService._log_usage(
+                            db,
+                            user_id=user_id,
+                            task=task,
+                            configured_model=configured_model,
+                            actual_model=active_model,
+                            http_status=resp.status_code,
+                            provider_error_code=err_code,
+                            provider_error_message=err_msg,
+                            request_id=req_id,
+                            prompt_tokens=0,
+                            completion_tokens=0,
+                            latency_ms=int((time.monotonic() - start) * 1000),
+                            retry_count=total_retries,
+                            fallback_used=fallback_used,
+                            error_category=status_label,
+                            status_label=status_label,
+                        )
+                        raise HTTPException(
+                            status_code=status.HTTP_502_BAD_GATEWAY,
+                            detail=f"AI provider rejected request ({resp.status_code}): {err_msg}",
+                        )
+
+                    data = resp.json()
+                    req_id = req_id or str(data.get("id") or "")
+                    actual_model = str(data.get("model") or active_model)
+                    usage = data.get("usage") or {}
+                    prompt_tokens = int(usage.get("prompt_tokens") or 0)
+                    completion_tokens = int(usage.get("completion_tokens") or 0)
+                    content = data["choices"][0]["message"]["content"]
+                    parsed_json = OpenRouterService._extract_json_object(content)
+                    validated = response_schema.model_validate(parsed_json)
+
+                    OpenRouterService._log_usage(
+                        db,
+                        user_id=user_id,
+                        task=task,
+                        configured_model=configured_model,
+                        actual_model=actual_model,
+                        http_status=resp.status_code,
+                        provider_error_code="",
+                        provider_error_message="",
+                        request_id=req_id,
+                        prompt_tokens=prompt_tokens,
+                        completion_tokens=completion_tokens,
+                        latency_ms=int((time.monotonic() - start) * 1000),
+                        retry_count=total_retries,
+                        fallback_used=fallback_used,
+                        error_category="",
+                        status_label="SUCCESS",
+                    )
+                    return validated
+
+                except (httpx.TimeoutException, httpx.RequestError) as exc:
+                    last_error = "TIMEOUT_OR_NETWORK"
+                    if attempt < attempts_for_model - 1:
+                        total_retries += 1
+                        await asyncio.sleep(0.4 * (2**attempt) + random.uniform(0.05, 0.25))
                         continue
                     OpenRouterService._log_usage(
                         db,
                         user_id=user_id,
                         task=task,
-                        model=model,
+                        configured_model=configured_model,
+                        actual_model=active_model,
+                        http_status=None,
+                        provider_error_code=type(exc).__name__,
+                        provider_error_message=OpenRouterService._sanitize_error_message(str(exc)),
+                        request_id="",
                         prompt_tokens=0,
                         completion_tokens=0,
                         latency_ms=int((time.monotonic() - start) * 1000),
-                        status_label="RATE_LIMITED"
-                        if resp.status_code == 429
-                        else "PROVIDER_ERROR",
+                        retry_count=total_retries,
+                        fallback_used=fallback_used,
+                        error_category="TIMEOUT",
+                        status_label="TIMEOUT",
                     )
+                    if model_idx < len(candidate_models) - 1:
+                        break
                     raise HTTPException(
-                        status_code=status.HTTP_502_BAD_GATEWAY,
-                        detail=f"AI provider returned status {resp.status_code}.",
-                    )
+                        status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                        detail="AI provider request timed out or failed to connect.",
+                    ) from None
 
-                if resp.status_code >= 400:
+                except (KeyError, IndexError, ValueError, json.JSONDecodeError, ValidationError) as exc:
                     OpenRouterService._log_usage(
                         db,
                         user_id=user_id,
                         task=task,
-                        model=model,
-                        prompt_tokens=0,
-                        completion_tokens=0,
+                        configured_model=configured_model,
+                        actual_model=active_model,
+                        http_status=200,
+                        provider_error_code=type(exc).__name__,
+                        provider_error_message=OpenRouterService._sanitize_error_message(str(exc)),
+                        request_id="",
+                        prompt_tokens=prompt_tokens,
+                        completion_tokens=completion_tokens,
                         latency_ms=int((time.monotonic() - start) * 1000),
-                        status_label="CLIENT_ERROR",
+                        retry_count=total_retries,
+                        fallback_used=fallback_used,
+                        error_category="RESPONSE_PARSE_ERROR",
+                        status_label="RESPONSE_PARSE_ERROR",
                     )
                     raise HTTPException(
                         status_code=status.HTTP_502_BAD_GATEWAY,
-                        detail=f"AI provider rejected request ({resp.status_code}).",
-                    )
-
-                data = resp.json()
-                usage = data.get("usage") or {}
-                prompt_tokens = int(usage.get("prompt_tokens") or 0)
-                completion_tokens = int(usage.get("completion_tokens") or 0)
-                content = data["choices"][0]["message"]["content"]
-                parsed_json = OpenRouterService._extract_json_object(content)
-                validated = response_schema.model_validate(parsed_json)
-
-                OpenRouterService._log_usage(
-                    db,
-                    user_id=user_id,
-                    task=task,
-                    model=model,
-                    prompt_tokens=prompt_tokens,
-                    completion_tokens=completion_tokens,
-                    latency_ms=int((time.monotonic() - start) * 1000),
-                    status_label="SUCCESS",
-                )
-                return validated
-
-            except (httpx.TimeoutException, httpx.RequestError):
-                last_error = "TIMEOUT_OR_NETWORK"
-                if attempt < max_retries:
-                    await asyncio.sleep(0.5 * (2**attempt))
-                    continue
-                OpenRouterService._log_usage(
-                    db,
-                    user_id=user_id,
-                    task=task,
-                    model=model,
-                    prompt_tokens=0,
-                    completion_tokens=0,
-                    latency_ms=int((time.monotonic() - start) * 1000),
-                    status_label="TIMEOUT",
-                )
-                raise HTTPException(
-                    status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-                    detail="AI provider request timed out or failed to connect.",
-                ) from None
-
-            except (KeyError, IndexError, json.JSONDecodeError, ValidationError) as exc:
-                OpenRouterService._log_usage(
-                    db,
-                    user_id=user_id,
-                    task=task,
-                    model=model,
-                    prompt_tokens=prompt_tokens,
-                    completion_tokens=completion_tokens,
-                    latency_ms=int((time.monotonic() - start) * 1000),
-                    status_label="INVALID_OUTPUT",
-                )
-                raise HTTPException(
-                    status_code=status.HTTP_502_BAD_GATEWAY,
-                    detail="AI provider returned invalid structured output.",
-                ) from exc
+                        detail="AI provider returned invalid structured output.",
+                    ) from exc
 
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"AI provider request failed ({last_error}).",
         )
+
+    @staticmethod
+    def _sanitize_error_message(msg: str) -> str:
+        cleaned = re.sub(r"sk-[A-Za-z0-9_-]{8,}", "sk-***", msg or "")
+        cleaned = re.sub(r"Bearer\s+[A-Za-z0-9._-]+", "Bearer ***", cleaned, flags=re.I)
+        return cleaned.strip()[:480]
+
+    @staticmethod
+    def _parse_provider_error(resp: httpx.Response) -> tuple[str, str]:
+        try:
+            payload = resp.json()
+            err = payload.get("error") if isinstance(payload, dict) else None
+            if isinstance(err, dict):
+                meta = err.get("metadata") if isinstance(err.get("metadata"), dict) else {}
+                code = str(meta.get("provider_error_code") or err.get("code") or "")[:80]
+                raw = str(meta.get("raw") or err.get("message") or resp.text)
+                return code, OpenRouterService._sanitize_error_message(raw)
+        except Exception:
+            pass
+        return str(resp.status_code), OpenRouterService._sanitize_error_message(resp.text)
 
     @staticmethod
     def _extract_json_object(raw_content: str) -> dict:
@@ -279,19 +404,36 @@ class OpenRouterService:
         *,
         user_id: UUID,
         task: str,
-        model: str,
+        configured_model: str,
+        actual_model: str,
+        http_status: int | None,
+        provider_error_code: str,
+        provider_error_message: str,
+        request_id: str,
         prompt_tokens: int,
         completion_tokens: int,
         latency_ms: int,
+        retry_count: int,
+        fallback_used: bool,
+        error_category: str,
         status_label: str,
     ) -> None:
         log = AIUsageLog(
             user_id=user_id,
             task=task,
-            model=model,
+            model=actual_model or configured_model,
+            configured_model=configured_model,
+            actual_model=actual_model,
+            http_status=http_status,
+            provider_error_code=provider_error_code[:80],
+            provider_error_message=provider_error_message[:500],
+            request_id=request_id[:120],
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             latency_ms=latency_ms,
+            retry_count=retry_count,
+            fallback_used=fallback_used,
+            error_category=error_category[:64],
             estimated_cost=0.0,
             status=status_label,
         )
