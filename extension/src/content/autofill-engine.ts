@@ -1,11 +1,13 @@
 import {
   fillCustomComboboxOrDropdown,
   findMatchingOption,
+  isPlaceholderOption,
   normalizeChoiceText,
   optionText,
 } from "./combobox-filler";
 import { attachFileToControl, type FileAttachmentPayload } from "./file-filler";
-import { deepQueryOne } from "./form-detector";
+import { deepQueryOne, detectFormFields } from "./form-detector";
+import type { DetectedField } from "../shared/schemas";
 import {
   executeUndo,
   saveUndoSnapshot,
@@ -28,6 +30,64 @@ export interface AutofillReport {
   needs_user_input: string[];
   resume_attachment: "ATTACHED" | "USER_ACTION_REQUIRED" | "NOT_PRESENT";
   submission_performed: false;
+  newly_revealed_fields?: DetectedField[];
+}
+
+export function formatDateForInput(el: HTMLInputElement, rawValue: string): string {
+  const trimmed = rawValue.trim();
+  if (!trimmed) return rawValue;
+  const inputType = (el.type || "").toLowerCase();
+  const ph = (el.getAttribute("placeholder") || "").toUpperCase();
+  if (inputType !== "date" && !/(MM\/DD\/YYYY|DD\/MM\/YYYY|YYYY-MM-DD|MM\/YYYY)/.test(ph)) {
+    return rawValue;
+  }
+
+  let year = "";
+  let month = "01";
+  let day = "01";
+
+  const isoMatch = /^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?$/.exec(trimmed);
+  const slashMatch = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(trimmed);
+  const ymSlashMatch = /^(\d{1,2})\/(\d{4})$/.exec(trimmed);
+  const yearOnly = /^(\d{4})$/.exec(trimmed);
+
+  if (isoMatch) {
+    year = isoMatch[1];
+    month = isoMatch[2].padStart(2, "0");
+    day = (isoMatch[3] || "01").padStart(2, "0");
+  } else if (slashMatch) {
+    const a = Number(slashMatch[1]);
+    const b = Number(slashMatch[2]);
+    year = slashMatch[3];
+    if (a > 12) {
+      day = String(a).padStart(2, "0");
+      month = String(b).padStart(2, "0");
+    } else {
+      month = String(a).padStart(2, "0");
+      day = String(b).padStart(2, "0");
+    }
+  } else if (ymSlashMatch) {
+    month = ymSlashMatch[1].padStart(2, "0");
+    year = ymSlashMatch[2];
+  } else if (yearOnly) {
+    year = yearOnly[1];
+  } else {
+    return rawValue;
+  }
+
+  if (inputType === "date" || ph.includes("YYYY-MM-DD")) {
+    return `${year}-${month}-${day}`;
+  }
+  if (ph.includes("DD/MM/YYYY")) {
+    return `${day}/${month}/${year}`;
+  }
+  if (ph.includes("MM/DD/YYYY")) {
+    return `${month}/${day}/${year}`;
+  }
+  if (ph.includes("MM/YYYY")) {
+    return `${month}/${year}`;
+  }
+  return rawValue;
 }
 
 function resetReactValueTracker(el: Element, prevValue: string): void {
@@ -164,6 +224,9 @@ function fillNonNativeOrGroupControlSync(
     const match = findMatchingOption(radios, value, doc);
     if (!match) return "failed";
     match.click();
+    if (match.hasAttribute("aria-checked") && match.getAttribute("aria-checked") !== "true") {
+      match.click();
+    }
     return "filled";
   }
 
@@ -182,9 +245,14 @@ function fillNonNativeOrGroupControlSync(
         (t) => boxTxt === t || (t.length >= 4 && boxTxt.includes(t)) || (boxTxt.length >= 4 && t.includes(boxTxt))
       );
       if (shouldCheck) {
-        matchedCount++;
         if (box.getAttribute("aria-checked") !== "true") {
           box.click();
+          if (box.hasAttribute("aria-checked") && box.getAttribute("aria-checked") !== "true") {
+            box.click();
+          }
+        }
+        if (!box.hasAttribute("aria-checked") || box.getAttribute("aria-checked") === "true") {
+          matchedCount++;
         }
       }
     }
@@ -300,7 +368,9 @@ function fillNativeControl(
 
   if (control instanceof HTMLSelectElement) {
     const targetLower = normalizeChoiceText(item.value);
-    const opts = Array.from(control.options);
+    const opts = Array.from(control.options).filter(
+      (o) => !o.disabled && !isPlaceholderOption(o.text, o.value)
+    );
     const matchOption =
       opts.find(
         (o) =>
@@ -313,20 +383,26 @@ function fillNativeControl(
       });
     if (!matchOption) return "failed";
     setNativeValue(control, matchOption.value);
+    if (control.value !== matchOption.value) {
+      matchOption.selected = true;
+      setNativeValue(control, matchOption.value);
+    }
     return control.value === matchOption.value ? "filled" : "failed";
   }
 
-  setNativeValue(control, item.value);
-  if (control.value !== item.value && typeof doc.execCommand === "function") {
+  const targetValue =
+    control instanceof HTMLInputElement ? formatDateForInput(control, item.value) : item.value;
+  setNativeValue(control, targetValue);
+  if (control.value !== targetValue && typeof doc.execCommand === "function") {
     try {
       control.focus();
       doc.execCommand("selectAll", false);
-      doc.execCommand("insertText", false, item.value);
+      doc.execCommand("insertText", false, targetValue);
     } catch {
       // ignore execCommand failures
     }
   }
-  return control.value === item.value ? "filled" : "failed";
+  return control.value === targetValue ? "filled" : "failed";
 }
 
 export function performAutofill(
@@ -465,6 +541,20 @@ export async function performAutofillAsync(
 
   if (snapshotEntries.length > 0) saveUndoSnapshot(snapshotEntries);
 
+  let newlyRevealed: DetectedField[] | undefined;
+  if (filled.length > 0) {
+    await new Promise((r) => setTimeout(r, 120));
+    const knownIds = new Set<string>([
+      ...mappings.map((m) => m.field_id),
+      ...needsUserInputIds,
+    ]);
+    const currentFields = detectFormFields(doc, doc.location?.href || "");
+    const added = currentFields.filter((f) => !knownIds.has(f.field_id));
+    if (added.length > 0) {
+      newlyRevealed = added;
+    }
+  }
+
   return {
     filled,
     skipped,
@@ -476,6 +566,7 @@ export async function performAutofillAsync(
         ? "USER_ACTION_REQUIRED"
         : "NOT_PRESENT",
     submission_performed: false,
+    ...(newlyRevealed ? { newly_revealed_fields: newlyRevealed } : {}),
   };
 }
 

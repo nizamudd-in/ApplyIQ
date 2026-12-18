@@ -8,6 +8,12 @@ import {
 } from "../shared/frame-router";
 import type { PageExtractionResult } from "../shared/schemas";
 import {
+  computeFieldSignature,
+  loadFieldMemory,
+  saveFieldMemoryEntry,
+  type FieldMemoryMap,
+} from "./field-memory";
+import {
   createEmptyTabState,
   loadTabPanelState,
   mergeExtractionIntoTabState,
@@ -54,6 +60,7 @@ const autofillReportEl = document.getElementById("autofill-report")!;
 let activeTabId: number | null = null;
 let tabState: TabPanelState | null = null;
 let currentResume: { id: string; version: number; format: "pdf" | "docx" } | null = null;
+let fieldMemoryCache: FieldMemoryMap = {};
 const lastFilledFrameIds = new Set<number>([0]);
 const activePollingPrepIds = new Set<string>();
 const cancelledPrepIds = new Set<string>();
@@ -288,9 +295,12 @@ function renderPreview(
     const factCount = m.source_fact_ids?.length ?? 0;
 
     const savedEdit = state.fieldEdits[m.field_id];
-    const currentValue = savedEdit?.value !== undefined ? savedEdit.value : m.proposed_value || "";
+    const sig = m.mapping_source !== "policy_blocked" ? computeFieldSignature(m) : "";
+    const recalled = !m.proposed_value && sig ? fieldMemoryCache[sig]?.value : undefined;
+    const currentValue =
+      savedEdit?.value !== undefined ? savedEdit.value : m.proposed_value || recalled || "";
     const currentSkip =
-      savedEdit?.skip !== undefined ? savedEdit.skip : m.status !== "READY";
+      savedEdit?.skip !== undefined ? savedEdit.skip : m.status !== "READY" && !recalled;
     const currentManualAssign = savedEdit?.manualAssign ?? "";
 
     const unmappedDetails =
@@ -408,6 +418,10 @@ chrome.runtime.sendMessage({ type: "GET_SESSION" }, (res) => {
   renderSession(res?.session ?? null);
 });
 
+void loadFieldMemory().then((mem) => {
+  fieldMemoryCache = mem;
+});
+
 chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
   const tab = tabs[0];
   if (tab?.id !== undefined) {
@@ -447,6 +461,14 @@ mappingsList.addEventListener("input", (e) => {
       ...tabState.fieldEdits[fieldId],
       value: target.value,
     };
+    const matchedMapping = tabState.preparation?.field_mappings.find((m) => m.field_id === fieldId);
+    if (matchedMapping && matchedMapping.mapping_source !== "policy_blocked" && target.value.trim()) {
+      const sig = computeFieldSignature(matchedMapping);
+      if (sig) {
+        fieldMemoryCache[sig] = { value: target.value.trim(), updatedAt: Date.now() };
+        void saveFieldMemoryEntry(sig, target.value.trim());
+      }
+    }
     void saveTabPanelState(tabState);
   }
 });
@@ -1080,7 +1102,12 @@ autofillBtn.addEventListener("click", async () => {
     }
     if (frameReports.length === 0) return;
     const report = mergeAutofillReports(frameReports, needsInput);
-    const reportText = `Filled: ${report.filled.length}, Skipped: ${report.skipped.length}, Failed: ${report.failed.length}, Needs input: ${report.needs_user_input.length}. Resume: ${report.resume_attachment}. Submitted: ${report.submission_performed}.`;
+    const condCount = report.newly_revealed_fields?.length ?? 0;
+    const condSuffix =
+      condCount > 0
+        ? ` ${condCount} conditional field(s) appeared — click Analyze & Prepare to map them.`
+        : "";
+    const reportText = `Filled: ${report.filled.length}, Skipped: ${report.skipped.length}, Failed: ${report.failed.length}, Needs input: ${report.needs_user_input.length}. Resume: ${report.resume_attachment}. Submitted: ${report.submission_performed}.${condSuffix}`;
     autofillReportEl.textContent = reportText;
     undoAutofillBtn.style.display = report.filled.length > 0 ? "block" : "none";
     if (tabState) {

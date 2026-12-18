@@ -111,6 +111,17 @@ class BatchOptionResolution(BaseModel):
     items: list[BatchOptionResolutionItem] = []
 
 
+class BatchQuestionAnswerItem(BaseModel):
+    field_id: str
+    answer: str = ""
+    confidence: float = 0.0
+    reason: str = ""
+
+
+class BatchQuestionAnswer(BaseModel):
+    items: list[BatchQuestionAnswerItem] = []
+
+
 UNIQUE_PROFILE_KEYS: frozenset[str] = frozenset(
     {
         "salutation",
@@ -554,9 +565,9 @@ class FormMappingService:
                 )
                 continue
 
-            # 2. Sensitive / legal / EEO / consent fields -> never guess or send to AI
+            # 2. Strict EEO / legal / criminal fields -> never guess or auto-answer
             sensitive_cat = AnswerGenerationService.detect_sensitive_category(safety_text)
-            if sensitive_cat is not None:
+            if sensitive_cat in ("demographic_or_eeo", "legal_declaration", "criminal_history"):
                 mappings[idx] = (
                     FieldMappingItem(
                         field_id=field.field_id,
@@ -756,7 +767,110 @@ class FormMappingService:
                     m.mapping_status = "NEEDS_REVIEW"
                     m.reason = reason or f"Matched dropdown option '{matched_opt}' via AI; review required."
 
+        # 9. Batched AI question-answering for all remaining unanswered non-EEO/non-legal fields
+        has_profile_context = bool(profile or edus or experiences or skills_list)
+        if has_profile_context:
+            unanswered_pairs: list[tuple[ApplicationFieldMetadata, FieldMappingItem]] = []
+            for f, m in zip(fields, finalized, strict=False):
+                if (
+                    m.mapping_source != "policy_blocked"
+                    and m.semantic_field not in ("salutation", "resume_file", "cover_letter_file")
+                    and not m.proposed_value
+                    and f.label
+                ):
+                    unanswered_pairs.append((f, m))
+
+            if unanswered_pairs:
+                answered = await FormMappingService._ai_answer_questions_batch(
+                    db,
+                    user_id=user_id,
+                    pairs=unanswered_pairs,
+                    profile=profile,
+                    edus=edus,
+                    experiences=experiences,
+                    skills_list=skills_list,
+                )
+                for f, m in zip(fields, finalized, strict=False):
+                    if f.field_id in answered:
+                        ans_val, conf, reason = answered[f.field_id]
+                        if f.options:
+                            is_multi = f.tag == "checkbox_group" or (
+                                f.type == "checkbox" and len(f.options) > 1
+                            )
+                            ans_val = _match_options(ans_val, f.options, multi=is_multi)
+                            if not _option_matches_list(ans_val, f.options):
+                                continue
+                        m.proposed_value = ans_val
+                        m.mapping_source = "ai_generated"
+                        m.provenance = "INFERRED"
+                        m.confidence = min(0.85, conf)
+                        m.confidence_label = _confidence_label(m.confidence)
+                        m.status = "READY"
+                        m.mapping_status = "MAPPED"
+                        m.reason = reason or "Answered from verified candidate profile."
+
         return finalized
+
+    @staticmethod
+    async def _ai_answer_questions_batch(
+        db: Session,
+        *,
+        user_id: UUID,
+        pairs: list[tuple[ApplicationFieldMetadata, FieldMappingItem]],
+        profile: CandidateProfile | None,
+        edus: list[Education],
+        experiences: list[Experience],
+        skills_list: list[Skill],
+    ) -> dict[str, tuple[str, float, str]]:
+        edu_summary = "; ".join(
+            f"{e.degree} {e.field_of_study} @ {e.institution} ({e.graduation_date})"
+            for e in edus[:2]
+        )
+        exp_summary = "; ".join(
+            f"{x.role} @ {x.organization} ({x.start_date}-{x.end_date})"
+            for x in experiences[:3]
+        )
+        skills_summary = ", ".join(s.name for s in skills_list[:15] if s.name)
+        profile_brief = (
+            f"Name: {profile.full_name if profile else ''}; "
+            f"Location: {profile.location if profile else ''}; "
+            f"Education: {edu_summary}; "
+            f"Experience: {exp_summary}; "
+            f"Skills: {skills_summary}"
+        )
+        questions_payload = [
+            {
+                "field_id": f.field_id,
+                "label": f.label,
+                "section": f.section_heading,
+                "control_type": f.control_type or f.type,
+                "options": f.options[:30],
+            }
+            for f, _ in pairs[:20]
+        ]
+        try:
+            res = await OpenRouterService.complete_structured(
+                db=db,
+                user_id=user_id,
+                task="answer",
+                system_prompt=(
+                    "Provide a concise, practical answer for EVERY job application field using the candidate summary. "
+                    "If `options` is non-empty, return ONLY exact string(s) from `options` (comma-separated if multi-select). "
+                    "For open-ended or logistics questions (e.g. availability to join, notice period, years of study/experience), "
+                    "draft a direct, honest suggested answer based on the candidate summary without placeholders like [Insert X] or TODO. "
+                    'Return JSON: {"items": [{"field_id": "string", "answer": "string", "confidence": 0.0, "reason": "string"}]}.'
+                ),
+                user_prompt=f"Candidate:\n{profile_brief}\n\nFields:\n{questions_payload}",
+                response_schema=BatchQuestionAnswer,
+            )
+            out: dict[str, tuple[str, float, str]] = {}
+            for item in res.items:
+                val = (item.answer or "").strip()
+                if val and item.confidence >= 0.45:
+                    out[item.field_id] = (val, item.confidence, item.reason)
+            return out
+        except Exception:
+            return {}
 
     @staticmethod
     async def _ai_resolve_unmatched_options_batch(
