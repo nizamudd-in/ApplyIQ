@@ -376,6 +376,9 @@ class OpenRouterService:
                         error_category="RESPONSE_PARSE_ERROR",
                         status_label="RESPONSE_PARSE_ERROR",
                     )
+                    if model_idx < len(candidate_models) - 1:
+                        last_error = "RESPONSE_PARSE_ERROR"
+                        break
                     raise HTTPException(
                         status_code=status.HTTP_502_BAD_GATEWAY,
                         detail="AI provider returned invalid structured output.",
@@ -407,8 +410,36 @@ class OpenRouterService:
         return str(resp.status_code), OpenRouterService._sanitize_error_message(resp.text)
 
     @staticmethod
+    def _repair_truncated_json(text: str) -> str:
+        s = re.sub(r",\s*([}\]])", r"\1", text.strip())
+        in_str = False
+        escaped = False
+        stack: list[str] = []
+        for ch in s:
+            if escaped:
+                escaped = False
+                continue
+            if ch == "\\" and in_str:
+                escaped = True
+                continue
+            if ch == '"':
+                in_str = not in_str
+                continue
+            if not in_str:
+                if ch in "{[":
+                    stack.append("}" if ch == "{" else "]")
+                elif ch in "}]" and stack and stack[-1] == ch:
+                    stack.pop()
+        if in_str:
+            s += '"'
+        s = re.sub(r",\s*$", "", s)
+        while stack:
+            s += stack.pop()
+        return s
+
+    @staticmethod
     def _extract_json_object(raw_content: str) -> dict:
-        text = raw_content.strip()
+        text = re.sub(r"<(?:think|thought)>[\s\S]*?</(?:think|thought)>", "", raw_content, flags=re.I).strip()
         if text.startswith("```"):
             lines = text.splitlines()
             if lines and lines[0].startswith("```"):
@@ -416,7 +447,19 @@ class OpenRouterService:
             if lines and lines[-1].strip() == "```":
                 lines = lines[:-1]
             text = "\n".join(lines).strip()
-        loaded = json.loads(text)
+        try:
+            loaded = json.loads(text)
+        except json.JSONDecodeError:
+            start = text.find("{")
+            if start == -1:
+                raise
+            end = text.rfind("}")
+            candidate = text[start : end + 1] if end > start else text[start:]
+            try:
+                loaded = json.loads(re.sub(r",\s*([}\]])", r"\1", candidate))
+            except json.JSONDecodeError:
+                repaired = OpenRouterService._repair_truncated_json(candidate)
+                loaded = json.loads(repaired)
         if not isinstance(loaded, dict):
             raise ValueError("Expected JSON object")
         return loaded

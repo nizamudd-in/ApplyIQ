@@ -1,8 +1,24 @@
+import {
+  fillCustomComboboxOrDropdown,
+  findMatchingOption,
+  normalizeChoiceText,
+  optionText,
+} from "./combobox-filler";
+import { attachFileToControl, type FileAttachmentPayload } from "./file-filler";
+import { deepQueryOne } from "./form-detector";
+import {
+  executeUndo,
+  saveUndoSnapshot,
+  type FillSnapshotEntry,
+  type UndoReport,
+} from "./undo-manager";
+
 export interface ApprovedFieldMapping {
   field_id: string;
   value: string;
   skip?: boolean;
   replaceExisting?: boolean;
+  fileAttachment?: FileAttachmentPayload;
 }
 
 export interface AutofillReport {
@@ -10,14 +26,39 @@ export interface AutofillReport {
   skipped: string[];
   failed: string[];
   needs_user_input: string[];
-  resume_attachment: "USER_ACTION_REQUIRED" | "NOT_PRESENT";
+  resume_attachment: "ATTACHED" | "USER_ACTION_REQUIRED" | "NOT_PRESENT";
   submission_performed: false;
+}
+
+function resetReactValueTracker(el: Element, prevValue: string): void {
+  const tracker = (el as { _valueTracker?: { setValue?: (v: string) => void } })._valueTracker;
+  if (tracker && typeof tracker.setValue === "function") {
+    tracker.setValue(prevValue);
+  }
+}
+
+function dispatchInputEvent(el: HTMLElement, value: string): void {
+  try {
+    el.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        inputType: "insertReplacementText",
+        data: value,
+      })
+    );
+  } catch {
+    el.dispatchEvent(new Event("input", { bubbles: true, cancelable: true }));
+  }
 }
 
 function setNativeValue(
   el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
   value: string
 ): void {
+  const prev = el.value;
+  el.focus();
   const proto =
     el instanceof HTMLTextAreaElement
       ? HTMLTextAreaElement.prototype
@@ -30,53 +71,85 @@ function setNativeValue(
   } else {
     el.value = value;
   }
+  resetReactValueTracker(el, prev);
+  dispatchInputEvent(el, value);
+  el.dispatchEvent(new Event("change", { bubbles: true, cancelable: true }));
+  el.dispatchEvent(new Event("blur", { bubbles: true }));
+}
+
+function setNativeChecked(el: HTMLInputElement, checked: boolean): void {
+  const prev = el.checked;
+  const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked");
+  if (descriptor?.set) {
+    descriptor.set.call(el, checked);
+  } else {
+    el.checked = checked;
+  }
+  resetReactValueTracker(el, String(prev));
   el.dispatchEvent(new Event("input", { bubbles: true }));
   el.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+function isVisuallyHidden(el: HTMLElement): boolean {
+  const style = el.ownerDocument.defaultView?.getComputedStyle(el);
+  if (!style) return false;
+  return style.display === "none" || style.opacity === "0" || style.visibility === "hidden";
+}
+
+function clickVisualProxy(doc: Document, el: HTMLInputElement): void {
+  const id = el.getAttribute("id");
+  if (id) {
+    const lbl = doc.querySelector<HTMLElement>(`label[for="${id.replace(/["\\]/g, "\\$&")}"]`);
+    if (lbl) {
+      lbl.click();
+      return;
+    }
+  }
+  const wrap = el.closest("label");
+  if (wrap) {
+    wrap.click();
+    return;
+  }
+  const proxy = el.parentElement?.querySelector<HTMLElement>(".jqradio, .iCheck-helper");
+  if (proxy) proxy.click();
+}
+
 function findControl(doc: Document, fieldId: string): HTMLElement | null {
   const escaped = fieldId.replace(/["\\]/g, "\\$&");
-  const byStamped = doc.querySelector<HTMLElement>(`[data-jobpilot-field-id="${escaped}"]`);
+  const byStamped = deepQueryOne<HTMLElement>(doc, `[data-jobpilot-field-id="${escaped}"]`);
   if (byStamped) return byStamped;
 
   const byId = doc.getElementById(fieldId);
   if (byId) return byId;
 
-  return doc.querySelector<HTMLElement>(`[name="${escaped}"]`);
+  return deepQueryOne<HTMLElement>(doc, `[name="${escaped}"]`);
 }
 
-function normalizeChoiceText(raw: string | null | undefined): string {
-  return (raw || "").replace(/\s+/g, " ").replace(/[\s*:]+$/, "").trim().toLowerCase();
-}
-
-function optionText(el: Element, doc: Document): string {
-  const dv = el.getAttribute("data-value");
-  if (dv) return normalizeChoiceText(dv);
-  const al = el.getAttribute("aria-label");
-  if (al) return normalizeChoiceText(al);
-  const id = el.getAttribute("id");
-  if (id) {
-    const lbl = doc.querySelector(`label[for="${id.replace(/["\\]/g, "\\$&")}"]`);
-    if (lbl?.textContent) return normalizeChoiceText(lbl.textContent);
+function captureSnapshot(fieldId: string, control: HTMLElement): FillSnapshotEntry | null {
+  if (control.getAttribute("contenteditable") === "true") {
+    return {
+      fieldId,
+      kind: "contenteditable",
+      previousValue: control.textContent || "",
+    };
   }
-  const wrap = el.closest("label");
-  if (wrap?.textContent) return normalizeChoiceText(wrap.textContent);
-  return normalizeChoiceText(el.textContent);
-}
-
-function findMatchingElement<T extends Element>(
-  candidates: T[],
-  target: string,
-  doc: Document
-): T | undefined {
-  const targetNorm = normalizeChoiceText(target);
-  if (!targetNorm) return undefined;
-  const exact = candidates.find((c) => optionText(c, doc) === targetNorm);
-  if (exact) return exact;
-  return candidates.find((c) => {
-    const txt = optionText(c, doc);
-    return txt && (txt.includes(targetNorm) || targetNorm.includes(txt));
-  });
+  if (control instanceof HTMLInputElement) {
+    const t = control.type.toLowerCase();
+    if (t === "file") return null;
+    if (t === "checkbox" || t === "radio") {
+      return {
+        fieldId,
+        kind: "checked",
+        previousValue: control.value,
+        previousChecked: control.checked,
+      };
+    }
+    return { fieldId, kind: "value", previousValue: control.value };
+  }
+  if (control instanceof HTMLTextAreaElement || control instanceof HTMLSelectElement) {
+    return { fieldId, kind: "value", previousValue: control.value };
+  }
+  return null;
 }
 
 function fillNonNativeOrGroupControlSync(
@@ -86,16 +159,14 @@ function fillNonNativeOrGroupControlSync(
 ): "filled" | "skipped" | "failed" | null {
   const role = control.getAttribute("role");
 
-  // 1. ARIA radiogroup (Google Forms multiple choice, etc.)
   if (role === "radiogroup") {
     const radios = Array.from(control.querySelectorAll<HTMLElement>("[role='radio']"));
-    const match = findMatchingElement(radios, value, doc);
+    const match = findMatchingOption(radios, value, doc);
     if (!match) return "failed";
     match.click();
     return "filled";
   }
 
-  // 2. ARIA checkbox list (Google Forms checkboxes, etc.)
   if (role === "list" || (role === "group" && control.querySelector("[role='checkbox']"))) {
     const boxes = Array.from(control.querySelectorAll<HTMLElement>("[role='checkbox']"));
     const targets = value
@@ -108,7 +179,7 @@ function fillNonNativeOrGroupControlSync(
       const boxTxt = optionText(box, doc);
       if (!boxTxt) continue;
       const shouldCheck = targets.some(
-        (t) => boxTxt === t || boxTxt.includes(t) || t.includes(boxTxt)
+        (t) => boxTxt === t || (t.length >= 4 && boxTxt.includes(t)) || (boxTxt.length >= 4 && t.includes(boxTxt))
       );
       if (shouldCheck) {
         matchedCount++;
@@ -120,17 +191,15 @@ function fillNonNativeOrGroupControlSync(
     return matchedCount > 0 ? "filled" : "failed";
   }
 
-  // 3. ContentEditable rich-text input
   if (control.getAttribute("contenteditable") === "true") {
     control.focus();
     control.textContent = value;
-    control.dispatchEvent(new Event("input", { bubbles: true }));
+    dispatchInputEvent(control, value);
     control.dispatchEvent(new Event("change", { bubbles: true }));
     control.dispatchEvent(new Event("blur", { bubbles: true }));
     return "filled";
   }
 
-  // 4. Custom dropdowns with inline options
   if (
     !(control instanceof HTMLInputElement) &&
     !(control instanceof HTMLTextAreaElement) &&
@@ -139,8 +208,8 @@ function fillNonNativeOrGroupControlSync(
     const inlineOpts = Array.from(
       control.querySelectorAll<HTMLElement>("[role='option'], option, li, lyte-drop-item, [data-value]")
     );
-    const match = findMatchingElement(inlineOpts, value, doc);
-    if (!match) return null; // caller may try async portal open
+    const match = findMatchingOption(inlineOpts, value, doc);
+    if (!match) return null;
     match.click();
     return "filled";
   }
@@ -154,6 +223,9 @@ function fillNativeControl(
   item: ApprovedFieldMapping
 ): "filled" | "skipped" | "failed" {
   if (control instanceof HTMLInputElement && control.type.toLowerCase() === "file") {
+    if (item.fileAttachment) {
+      return attachFileToControl(control, item.fileAttachment) ? "filled" : "failed";
+    }
     return "skipped";
   }
 
@@ -165,12 +237,15 @@ function fillNativeControl(
           )
         )
       : [control];
-    const match = findMatchingElement(radios, item.value, doc) ||
+    const match =
+      findMatchingOption(radios, item.value, doc) ||
       radios.find((r) => normalizeChoiceText(r.value) === normalizeChoiceText(item.value));
     if (!match) return "failed";
-    match.checked = true;
+    if (isVisuallyHidden(match)) {
+      clickVisualProxy(doc, match);
+    }
+    setNativeChecked(match, true);
     match.click();
-    match.dispatchEvent(new Event("change", { bubbles: true }));
     return match.checked ? "filled" : "failed";
   }
 
@@ -190,23 +265,31 @@ function fillNativeControl(
       let matched = 0;
       for (const cb of namedBoxes) {
         const cbTxt = optionText(cb, doc) || normalizeChoiceText(cb.value);
-        if (targets.some((t) => cbTxt === t || cbTxt.includes(t) || t.includes(cbTxt))) {
+        if (
+          targets.some(
+            (t) =>
+              cbTxt === t ||
+              (t.length >= 4 && cbTxt.includes(t)) ||
+              (cbTxt.length >= 4 && t.includes(cbTxt))
+          )
+        ) {
           matched++;
           if (!cb.checked) {
-            cb.checked = true;
-            cb.dispatchEvent(new Event("change", { bubbles: true }));
+            if (isVisuallyHidden(cb)) clickVisualProxy(doc, cb);
+            setNativeChecked(cb, true);
           }
         }
       }
       return matched > 0 ? "filled" : "failed";
     }
     const targetChecked = ["true", "yes", "1", "on"].includes(item.value.toLowerCase());
-    control.checked = targetChecked;
-    control.dispatchEvent(new Event("change", { bubbles: true }));
+    if (isVisuallyHidden(control) && control.checked !== targetChecked) {
+      clickVisualProxy(doc, control);
+    }
+    setNativeChecked(control, targetChecked);
     return control.checked === targetChecked ? "filled" : "failed";
   }
 
-  // Preserve existing non-empty form values unless user explicitly approves replacement
   if (
     (control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement) &&
     control.value.trim() &&
@@ -234,6 +317,15 @@ function fillNativeControl(
   }
 
   setNativeValue(control, item.value);
+  if (control.value !== item.value && typeof doc.execCommand === "function") {
+    try {
+      control.focus();
+      doc.execCommand("selectAll", false);
+      doc.execCommand("insertText", false, item.value);
+    } catch {
+      // ignore execCommand failures
+    }
+  }
   return control.value === item.value ? "filled" : "failed";
 }
 
@@ -245,10 +337,12 @@ export function performAutofill(
   const filled: string[] = [];
   const skipped: string[] = [];
   const failed: string[] = [];
-  const hasFileInput = doc.querySelector('input[type="file"]') !== null;
+  const snapshotEntries: FillSnapshotEntry[] = [];
+  const hasFileInput = deepQueryOne(doc, 'input[type="file"]') !== null;
+  let attachedAnyFile = false;
 
   for (const item of mappings) {
-    if (item.skip || !item.value) {
+    if (item.skip || (!item.value && !item.fileAttachment)) {
       skipped.push(item.field_id);
       continue;
     }
@@ -259,10 +353,13 @@ export function performAutofill(
       continue;
     }
 
+    const snap = captureSnapshot(item.field_id, control);
     const nonNative = fillNonNativeOrGroupControlSync(doc, control, item.value);
     if (nonNative !== null) {
-      if (nonNative === "filled") filled.push(item.field_id);
-      else if (nonNative === "skipped") skipped.push(item.field_id);
+      if (nonNative === "filled") {
+        filled.push(item.field_id);
+        if (snap) snapshotEntries.push(snap);
+      } else if (nonNative === "skipped") skipped.push(item.field_id);
       else failed.push(item.field_id);
       continue;
     }
@@ -277,17 +374,26 @@ export function performAutofill(
     }
 
     const nativeRes = fillNativeControl(doc, control, item);
-    if (nativeRes === "filled") filled.push(item.field_id);
-    else if (nativeRes === "skipped") skipped.push(item.field_id);
+    if (nativeRes === "filled") {
+      filled.push(item.field_id);
+      if (item.fileAttachment) attachedAnyFile = true;
+      if (snap) snapshotEntries.push(snap);
+    } else if (nativeRes === "skipped") skipped.push(item.field_id);
     else failed.push(item.field_id);
   }
+
+  if (snapshotEntries.length > 0) saveUndoSnapshot(snapshotEntries);
 
   return {
     filled,
     skipped,
     failed,
     needs_user_input: needsUserInputIds,
-    resume_attachment: hasFileInput ? "USER_ACTION_REQUIRED" : "NOT_PRESENT",
+    resume_attachment: attachedAnyFile
+      ? "ATTACHED"
+      : hasFileInput
+        ? "USER_ACTION_REQUIRED"
+        : "NOT_PRESENT",
     submission_performed: false,
   };
 }
@@ -300,10 +406,12 @@ export async function performAutofillAsync(
   const filled: string[] = [];
   const skipped: string[] = [];
   const failed: string[] = [];
-  const hasFileInput = doc.querySelector('input[type="file"]') !== null;
+  const snapshotEntries: FillSnapshotEntry[] = [];
+  const hasFileInput = deepQueryOne(doc, 'input[type="file"]') !== null;
+  let attachedAnyFile = false;
 
   for (const item of mappings) {
-    if (item.skip || !item.value) {
+    if (item.skip || (!item.value && !item.fileAttachment)) {
       skipped.push(item.field_id);
       continue;
     }
@@ -314,52 +422,63 @@ export async function performAutofillAsync(
       continue;
     }
 
+    const snap = captureSnapshot(item.field_id, control);
     const nonNative = fillNonNativeOrGroupControlSync(doc, control, item.value);
     if (nonNative !== null) {
-      if (nonNative === "filled") filled.push(item.field_id);
-      else if (nonNative === "skipped") skipped.push(item.field_id);
+      if (nonNative === "filled") {
+        filled.push(item.field_id);
+        if (snap) snapshotEntries.push(snap);
+      } else if (nonNative === "skipped") skipped.push(item.field_id);
       else failed.push(item.field_id);
       continue;
     }
 
-    // Portal custom dropdowns (Google Forms [role="listbox"], MUI, Radix, React-Select)
+    const isSearchableComboboxInput =
+      control instanceof HTMLInputElement &&
+      (control.getAttribute("role") === "combobox" ||
+        control.getAttribute("aria-autocomplete") === "list" ||
+        control.getAttribute("aria-autocomplete") === "both");
+
     if (
-      !(control instanceof HTMLInputElement) &&
-      !(control instanceof HTMLTextAreaElement) &&
-      !(control instanceof HTMLSelectElement)
+      isSearchableComboboxInput ||
+      (!(control instanceof HTMLInputElement) &&
+        !(control instanceof HTMLTextAreaElement) &&
+        !(control instanceof HTMLSelectElement))
     ) {
-      control.click();
-      await new Promise((r) => setTimeout(r, 80));
-      const portalOpts = Array.from(
-        doc.querySelectorAll<HTMLElement>(
-          "[role='option'], [role='menuitem'], li[data-value], lyte-drop-item"
-        )
-      ).filter((o) => {
-        const txt = optionText(o, doc);
-        return Boolean(txt) && txt !== "choose";
-      });
-      const match = findMatchingElement(portalOpts, item.value, doc);
-      if (match) {
-        match.click();
+      const comboRes = await fillCustomComboboxOrDropdown(doc, control, item.value, setNativeValue);
+      if (comboRes === "filled") {
         filled.push(item.field_id);
-      } else {
-        skipped.push(item.field_id);
-      }
+        if (snap) snapshotEntries.push(snap);
+      } else if (comboRes === "skipped") skipped.push(item.field_id);
+      else failed.push(item.field_id);
       continue;
     }
 
     const nativeRes = fillNativeControl(doc, control, item);
-    if (nativeRes === "filled") filled.push(item.field_id);
-    else if (nativeRes === "skipped") skipped.push(item.field_id);
+    if (nativeRes === "filled") {
+      filled.push(item.field_id);
+      if (item.fileAttachment) attachedAnyFile = true;
+      if (snap) snapshotEntries.push(snap);
+    } else if (nativeRes === "skipped") skipped.push(item.field_id);
     else failed.push(item.field_id);
   }
+
+  if (snapshotEntries.length > 0) saveUndoSnapshot(snapshotEntries);
 
   return {
     filled,
     skipped,
     failed,
     needs_user_input: needsUserInputIds,
-    resume_attachment: hasFileInput ? "USER_ACTION_REQUIRED" : "NOT_PRESENT",
+    resume_attachment: attachedAnyFile
+      ? "ATTACHED"
+      : hasFileInput
+        ? "USER_ACTION_REQUIRED"
+        : "NOT_PRESENT",
     submission_performed: false,
   };
+}
+
+export function undoLastAutofill(doc: Document): UndoReport {
+  return executeUndo(doc, findControl, setNativeValue, setNativeChecked);
 }

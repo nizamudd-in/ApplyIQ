@@ -31,7 +31,8 @@ SENSITIVE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "demographic_or_eeo",
         re.compile(
-            r"\b(disability|veteran|gender|race|ethnicity|pronouns|eeo|hispanic|latino)\b", re.I
+            r"\b(disability|veteran|gender|race|ethnicity|pronouns|eeo|hispanic|latino|equal\s+opportunity|self[- ]?identify|sexual\s+orientation|transgender|military\s+status)\b",
+            re.I,
         ),
     ),
     (
@@ -50,7 +51,10 @@ SENSITIVE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         "legal_declaration",
-        re.compile(r"\b(certify|attest|legally binding|acknowledge|terms and conditions)\b", re.I),
+        re.compile(
+            r"\b(certify|attest|legally binding|acknowledge|terms and conditions|consent|privacy\s+policy|i\s+agree|declare\s+that|authorize\s+the\s+company)\b",
+            re.I,
+        ),
     ),
 )
 

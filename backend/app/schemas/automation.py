@@ -19,6 +19,8 @@ class ApplicationFieldMetadata(BaseModel):
     placeholder: str = Field(default="", max_length=500)
     autocomplete: str = Field(default="", max_length=128)
     section_heading: str = Field(default="", max_length=255)
+    section_kind: str | None = None
+    section_index: int | None = None
     nearby_text: str = Field(default="", max_length=500)
     required: bool = False
     is_visible: bool = True
@@ -127,6 +129,7 @@ class FieldMappingItem(BaseModel):
     confidence: float
     confidence_label: Literal["High", "Medium", "Low"] = "Low"
     mapping_source: str
+    provenance: Literal["VERIFIED", "INFERRED", "POLICY_BLOCKED", "UNMAPPED"] = "UNMAPPED"
     reason: str
     status: str  # READY | NEEDS_USER_INPUT | USER_ACTION_REQUIRED | UNMAPPED
     mapping_status: Literal["MAPPED", "NEEDS_REVIEW", "UNMAPPED", "UNSUPPORTED"] = "UNMAPPED"
