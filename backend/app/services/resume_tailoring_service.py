@@ -467,7 +467,7 @@ class ResumeTailoringService:
         job_title: str = "",
         company: str = "",
         master_resume_id: UUID | None = None,
-        template: str = "jakes_resume",
+        template: str = "clean_a4",
         layout: dict[str, Any] | None = None,
     ) -> TailoredResumeResponse:
         job = JobService.get_job(db, user_id, job_id) if job_id is not None else None

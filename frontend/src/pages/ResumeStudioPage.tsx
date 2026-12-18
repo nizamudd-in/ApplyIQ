@@ -84,10 +84,10 @@ export function ResumeStudioPage() {
   const queryClient = useQueryClient();
   const [selectedJobId, setSelectedJobId] = useState("");
   const [customJd, setCustomJd] = useState("");
-  const [template, setTemplate] = useState("jakes_resume");
+  const [template, setTemplate] = useState("clean_a4");
   const [selectedResume, setSelectedResume] = useState<TailoredResumeItem | null>(null);
   const [draftContent, setDraftContent] = useState<TailoredResumeContentJson | null>(null);
-  const [draftTemplate, setDraftTemplate] = useState("jakes_resume");
+  const [draftTemplate, setDraftTemplate] = useState("clean_a4");
   const [studioTab, setStudioTab] = useState<StudioTab>("editor");
   const [previewMode, setPreviewMode] = useState<PreviewMode>("pdf");
   const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
@@ -296,6 +296,7 @@ export function ResumeStudioPage() {
             onChange={(e) => setTemplate(e.target.value)}
             className="h-9 rounded-2xl border border-[#E6DDD3] bg-[#FAF7F2] px-3 text-sm text-[#2C1E16]"
           >
+            <option value="clean_a4">Clean A4 Compact (LaTeX PDF)</option>
             <option value="jakes_resume">Jake&apos;s Resume (LaTeX PDF)</option>
             <option value="modern_ats">Modern ATS (LaTeX PDF)</option>
             <option value="classic_executive">Classic Executive (LaTeX PDF)</option>
@@ -840,6 +841,7 @@ export function ResumeStudioPage() {
                               onChange={(e) => setDraftTemplate(e.target.value)}
                               className="w-full h-9 rounded-xl border border-[#E6DDD3] bg-[#FFFFFF] px-2.5"
                             >
+                              <option value="clean_a4">Clean A4 Compact</option>
                               <option value="jakes_resume">Jake&apos;s Resume</option>
                               <option value="modern_ats">Modern ATS</option>
                               <option value="classic_executive">Classic Executive</option>

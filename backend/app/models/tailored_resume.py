@@ -23,7 +23,7 @@ class TailoredResume(Base):
         Uuid(as_uuid=True), ForeignKey("master_resumes.id", ondelete="SET NULL"), nullable=True
     )
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
-    template: Mapped[str] = mapped_column(String(64), default="jakes_resume", nullable=False)
+    template: Mapped[str] = mapped_column(String(64), default="clean_a4", nullable=False)
     content_json: Mapped[dict] = mapped_column(JSONType, default=dict, nullable=False)
     tex_storage_key: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     docx_storage_key: Mapped[str] = mapped_column(String(255), default="", nullable=False)

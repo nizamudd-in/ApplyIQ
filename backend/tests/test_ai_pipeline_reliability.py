@@ -346,11 +346,9 @@ async def test_distinct_error_statuses_for_invalid_json_schema_auth_and_invalid_
             )
         # Non-transient errors must NOT retry
         assert attempts == 1
-        latest = db_session.scalar(
-            select(AIUsageLog)
-            .where(AIUsageLog.user_id == uid)
-            .order_by(AIUsageLog.created_at.desc())
-        )
+        latest = list(
+            db_session.scalars(select(AIUsageLog).where(AIUsageLog.user_id == uid))
+        )[-1]
         assert latest is not None
         assert latest.status == expected_status
         assert "sk-secretkey12345" not in latest.provider_error_message
@@ -449,3 +447,70 @@ async def test_analysis_cache_deduplication_and_token_reduction(
     )
     answer_prompt = captured_prompts[-1]
     assert len(answer_prompt) < 4000
+
+
+@pytest.mark.asyncio
+async def test_402_credit_limit_reduces_max_tokens_and_retries(
+    client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, uid_str = _register(client, "credit_402@example.com")
+    from uuid import UUID
+
+    uid = UUID(uid_str)
+    settings = get_settings()
+    monkeypatch.setattr(settings, "openrouter_api_key", "sk-or-test-key")
+
+    OpenRouterService.update_task_setting(
+        db_session,
+        uid,
+        AISettingUpdateRequest(task="resume", model="openai/gpt-4o-mini", max_tokens=2000),
+    )
+
+    seen_max_tokens: list[int] = []
+
+    class MockClient:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> "MockClient":
+            return self
+
+        async def __aexit__(self, *args: Any) -> bool:
+            return False
+
+        async def post(self, url: str, headers: dict, json: dict) -> httpx.Response:
+            seen_max_tokens.append(int(json["max_tokens"]))
+            if json["max_tokens"] > 1865:
+                return httpx.Response(
+                    402,
+                    json={
+                        "error": {
+                            "code": 402,
+                            "message": (
+                                "This request requires more credits, or fewer max_tokens. "
+                                "You requested up to 2000 tokens, but can only afford 1865."
+                            ),
+                        }
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "model": "openai/gpt-4o-mini",
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 40},
+                    "choices": [{"message": {"content": '{"title": "Backend Engineer"}'}}],
+                },
+            )
+
+    monkeypatch.setattr("app.services.openrouter_service.httpx.AsyncClient", MockClient)
+
+    out = await OpenRouterService.complete_structured(
+        db=db_session,
+        user_id=uid,
+        task="resume",
+        system_prompt="Return JSON.",
+        user_prompt="Test",
+        response_schema=StructuredJobExtraction,
+    )
+    assert out.title == "Backend Engineer"
+    assert seen_max_tokens == [2000, 1765]
