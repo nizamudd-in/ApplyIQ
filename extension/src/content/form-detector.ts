@@ -31,6 +31,13 @@ function escapeSelector(val: string): string {
   return val.replace(/["\\]/g, "\\$&");
 }
 
+const NON_LABEL_UI_TOKENS_RE =
+  /^(-?\s*none\s*-?|--\s*select\s*--|select|choose|clear|false|true|off|on|n\/a|\(\+\d{1,4}\)|[₹$€£¥]+)$/i;
+
+function isNonLabelUiToken(text: string): boolean {
+  return !text || NON_LABEL_UI_TOKENS_RE.test(text.trim());
+}
+
 function cleanLabelText(raw: string | null | undefined): string {
   if (!raw) return "";
   return raw.replace(/\s+/g, " ").replace(/[\s*:]+$/, "").trim();
@@ -64,6 +71,8 @@ function formatControlType(tag: DetectedField["tag"], type: string): string {
   if (tag === "textarea") return "Textarea";
   if (tag === "select") return "Select dropdown";
   if (tag === "custom_select") return "Custom dropdown";
+  if (tag === "checkbox_group") return "Checkbox group";
+  if (tag === "radio_group") return "Radio group";
   if (type === "email") return "Email input";
   if (type === "tel") return "Phone input";
   if (type === "url") return "URL input";
@@ -113,9 +122,10 @@ function extractNearbyContainerLabel(el: HTMLElement): { text: string; evidence:
     );
     for (const cand of labelCandidates) {
       if (cand.contains(el)) continue;
+      if (cand.closest("lyte-dropdown, lyte-drop-box, button, [role='listbox']")) continue;
       if (cand.querySelector("input, select, textarea, [role='combobox']")) continue;
       const text = cleanLabelText(cand.textContent);
-      if (text && text.length <= 140 && !isGeneratedIdentifier(text)) {
+      if (text && text.length <= 140 && !isGeneratedIdentifier(text) && !isNonLabelUiToken(text)) {
         return { text, evidence: "nearby_visible_label" };
       }
     }
@@ -128,7 +138,7 @@ function extractNearbyContainerLabel(el: HTMLElement): { text: string; evidence:
     while (prev) {
       if (!prev.querySelector("input, select, textarea, [role='combobox']")) {
         const text = cleanLabelText(prev.textContent);
-        if (text && text.length <= 120 && !isGeneratedIdentifier(text)) {
+        if (text && text.length <= 120 && !isGeneratedIdentifier(text) && !isNonLabelUiToken(text)) {
           return { text, evidence: "nearby_sibling_text" };
         }
       }
@@ -140,9 +150,9 @@ function extractNearbyContainerLabel(el: HTMLElement): { text: string; evidence:
   // Direct parent text fallback
   if (el.parentElement) {
     const clone = el.parentElement.cloneNode(true) as HTMLElement;
-    clone.querySelectorAll("input, select, textarea, button").forEach((c) => c.remove());
+    clone.querySelectorAll("input, select, textarea, button, lyte-dropdown").forEach((c) => c.remove());
     const text = cleanLabelText(clone.textContent);
-    if (text && text.length <= 120 && !isGeneratedIdentifier(text)) {
+    if (text && text.length <= 120 && !isGeneratedIdentifier(text) && !isNonLabelUiToken(text)) {
       return { text, evidence: "nearby_parent_text" };
     }
   }
@@ -190,35 +200,43 @@ export function resolveFieldLabel(
   // 5. Fieldset legend
   const fieldset = el.closest("fieldset");
   const legend = cleanLabelText(fieldset?.querySelector("legend")?.textContent);
-  if (legend) return { label: legend, evidence: "Fieldset legend" };
+  if (legend && !isNonLabelUiToken(legend)) return { label: legend, evidence: "Fieldset legend" };
 
-  // 6 & 7. Nearby visible label text and form-group structure
+  // 6. Platform-specific DOM adapter (runs before generic nearby/placeholder/autocomplete fallbacks)
+  const adapter = findMatchingAdapter(pageUrl, doc);
+  const adapterLabel = adapter?.extractFieldLabel?.(el, doc);
+  if (adapterLabel) {
+    const cleanedAdapter = cleanLabelText(adapterLabel);
+    if (cleanedAdapter && !isNonLabelUiToken(cleanedAdapter)) {
+      return { label: cleanedAdapter, evidence: `ATS adapter (${adapter?.name})` };
+    }
+  }
+
+  // 7. Nearby visible label text and form-group structure
   const nearby = extractNearbyContainerLabel(el);
   if (nearby.text) return { label: nearby.text, evidence: nearby.evidence };
 
   // 8. Placeholder
   const placeholder = cleanLabelText(el.getAttribute("placeholder"));
-  if (placeholder && !isGeneratedIdentifier(placeholder)) {
+  if (placeholder && !isGeneratedIdentifier(placeholder) && !isNonLabelUiToken(placeholder)) {
     return { label: placeholder, evidence: "Placeholder" };
   }
 
-  // 9. autocomplete attribute
+  // 9. autocomplete attribute (ignore boolean/off/on tokens like autocomplete="false")
   const autocomplete = cleanLabelText(el.getAttribute("autocomplete"));
-  if (autocomplete && autocomplete !== "off" && autocomplete !== "on") {
+  if (
+    autocomplete &&
+    !["off", "on", "false", "true", "none", "nope", "new-password"].includes(
+      autocomplete.toLowerCase()
+    )
+  ) {
     return { label: autocomplete.replace(/[-_]/g, " "), evidence: "Autocomplete attribute" };
   }
 
   // 10. Weak name / id (only if non-generated)
   const nameAttr = cleanLabelText(el.getAttribute("name"));
-  if (nameAttr && !isGeneratedIdentifier(nameAttr)) {
+  if (nameAttr && !isGeneratedIdentifier(nameAttr) && !isNonLabelUiToken(nameAttr)) {
     return { label: nameAttr.replace(/[-_]/g, " "), evidence: "Name attribute" };
-  }
-
-  // 11. Platform-specific DOM adapter
-  const adapter = findMatchingAdapter(pageUrl, doc);
-  const adapterLabel = adapter?.extractFieldLabel?.(el, doc);
-  if (adapterLabel) {
-    return { label: cleanLabelText(adapterLabel), evidence: `ATS adapter (${adapter?.name})` };
   }
 
   return { label: "", evidence: "none" };
@@ -274,19 +292,96 @@ function allocateUniqueFieldId(
 }
 
 export function detectFormFields(doc: Document, pageUrl = ""): DetectedField[] {
-  const controls = Array.from(
-    doc.querySelectorAll<HTMLElement>(
-      "input, textarea, select, [role='combobox']:not(input):not(select), lyte-dropdown, [aria-haspopup='listbox']:not(input):not(select)"
-    )
-  );
-
   const fields: DetectedField[] = [];
   const seenElements = new Set<HTMLElement>();
   const seenRadioGroups = new Set<string>();
+  const seenCheckboxGroups = new Set<string>();
   const usedFieldIds = new Set<string>();
   const containerGroupIds = new WeakMap<Element, string>();
   const fallbackCounter = { count: 0 };
   let groupCounter = 0;
+
+  // 1. Detect ARIA radio groups & checkbox lists (Google Forms, React/MUI/Radix)
+  const ariaGroups = Array.from(
+    doc.querySelectorAll<HTMLElement>("[role='radiogroup'], [role='list']")
+  );
+  for (const grp of ariaGroups) {
+    if (!isElementVisible(grp)) continue;
+    const role = grp.getAttribute("role");
+    const isRadioGrp = role === "radiogroup";
+    const itemSelector = isRadioGrp ? "[role='radio']" : "[role='checkbox']";
+    const items = Array.from(grp.querySelectorAll<HTMLElement>(itemSelector)).filter(
+      (it) => isElementVisible(it) && it.getAttribute("aria-disabled") !== "true"
+    );
+    if (items.length === 0) continue;
+
+    // Resolve group question label from aria-labelledby / aria-label / Google Forms heading
+    let { label, evidence } = resolveFieldLabel(grp, doc, pageUrl);
+    if (!label) {
+      const qContainer = grp.closest("[role='listitem'], .Qr7Oae, fieldset, .form-group");
+      if (qContainer) {
+        const headingEl = qContainer.querySelector<HTMLElement>(
+          "[role='heading'], .M7eMe, legend, h2, h3, h4"
+        );
+        const hTxt = cleanLabelText(headingEl?.textContent);
+        if (hTxt) {
+          label = hTxt;
+          evidence = "ARIA group heading";
+        }
+      }
+    }
+    if (!label || SENSITIVE_OR_CAPTCHA_RE.test(label)) continue;
+
+    const options = items
+      .map((it) =>
+        cleanLabelText(
+          it.getAttribute("data-value") ||
+            it.getAttribute("aria-label") ||
+            it.textContent
+        )
+      )
+      .filter((opt) => Boolean(opt) && !/^other:?$/i.test(opt));
+
+    const fieldId = allocateUniqueFieldId(
+      grp,
+      grp.getAttribute("id") || "",
+      "",
+      usedFieldIds,
+      fallbackCounter
+    );
+    const tag: DetectedField["tag"] = isRadioGrp ? "radio_group" : "checkbox_group";
+    fields.push({
+      field_id: fieldId,
+      tag,
+      type: isRadioGrp ? "radio" : "checkbox",
+      control_type: formatControlType(tag, isRadioGrp ? "radio" : "checkbox"),
+      label,
+      label_evidence: evidence,
+      name: "",
+      id: grp.getAttribute("id") || "",
+      placeholder: "",
+      autocomplete: "",
+      section_heading: extractSectionHeading(grp),
+      nearby_text: "",
+      required:
+        grp.getAttribute("aria-required") === "true" ||
+        grp.closest("[role='listitem']")?.querySelector("[aria-label*='Required']") !== null,
+      is_visible: true,
+      is_enabled: true,
+      options,
+    });
+    for (const it of items) seenElements.add(it);
+    // Mark "Other response" text inputs inside Google Forms choice groups so they aren't misclassified
+    grp
+      .querySelectorAll<HTMLElement>("input[aria-label='Other response'], input[aria-label*='Other']")
+      .forEach((otherInp) => seenElements.add(otherInp));
+  }
+
+  const controls = Array.from(
+    doc.querySelectorAll<HTMLElement>(
+      "input, textarea, select, [role='combobox']:not(input):not(select), [role='listbox']:not(input):not(select):not([role='combobox']), [contenteditable='true'][role='textbox'], lyte-dropdown, [aria-haspopup='listbox']:not(input):not(select)"
+    )
+  );
 
   for (const el of controls) {
     if (seenElements.has(el)) continue;
@@ -297,11 +392,13 @@ export function detectFormFields(doc: Document, pageUrl = ""): DetectedField[] {
     if (isDisabled || !isVisible) continue;
 
     const rawTag = el.tagName.toLowerCase();
+    const isContentEditable = el.getAttribute("contenteditable") === "true";
     // Skip custom container if it wraps a native select/input that will be scanned directly
     if (
       rawTag !== "input" &&
       rawTag !== "textarea" &&
       rawTag !== "select" &&
+      !isContentEditable &&
       el.querySelector("select, input:not([type='hidden'])")
     ) {
       continue;
@@ -310,7 +407,9 @@ export function detectFormFields(doc: Document, pageUrl = ""): DetectedField[] {
     const tag: DetectedField["tag"] =
       rawTag === "input" || rawTag === "textarea" || rawTag === "select"
         ? (rawTag as "input" | "textarea" | "select")
-        : "custom_select";
+        : isContentEditable
+          ? "textarea"
+          : "custom_select";
 
     const type =
       tag === "input"
@@ -332,6 +431,47 @@ export function detectFormFields(doc: Document, pageUrl = ""): DetectedField[] {
     const combinedMeta = `${label} ${name} ${id} ${autocomplete}`;
     if (SENSITIVE_OR_CAPTCHA_RE.test(combinedMeta)) continue;
 
+    if (tag === "input" && type === "checkbox" && name) {
+      const namedBoxes = Array.from(
+        doc.querySelectorAll<HTMLInputElement>(
+          `input[type="checkbox"][name="${escapeSelector(name)}"]`
+        )
+      ).filter((cb) => isElementVisible(cb) && !cb.disabled);
+      if (namedBoxes.length > 1) {
+        if (seenCheckboxGroups.has(name)) continue;
+        seenCheckboxGroups.add(name);
+        for (const cb of namedBoxes) seenElements.add(cb);
+
+        const container = el.closest("fieldset, [role='group'], .form-group") || el.parentElement;
+        const grpLabel =
+          cleanLabelText(container?.querySelector("legend, h2, h3, h4, .label")?.textContent) ||
+          label;
+        const options = namedBoxes
+          .map((cb) => resolveFieldLabel(cb, doc, pageUrl).label || cb.value)
+          .filter(Boolean);
+        const fieldId = allocateUniqueFieldId(el, id, name, usedFieldIds, fallbackCounter);
+        fields.push({
+          field_id: fieldId,
+          tag: "checkbox_group",
+          type: "checkbox",
+          control_type: formatControlType("checkbox_group", "checkbox"),
+          label: grpLabel,
+          label_evidence: evidence,
+          name,
+          id,
+          placeholder,
+          autocomplete,
+          section_heading: sectionHeading,
+          nearby_text: nearbyText,
+          required: (el as HTMLInputElement).required || el.getAttribute("aria-required") === "true",
+          is_visible: isVisible,
+          is_enabled: !isDisabled,
+          options,
+        });
+        continue;
+      }
+    }
+
     if (tag === "input" && type === "radio") {
       const groupKey = name || id || `radio-${fallbackCounter.count}`;
       if (seenRadioGroups.has(groupKey)) continue;
@@ -349,14 +489,21 @@ export function detectFormFields(doc: Document, pageUrl = ""): DetectedField[] {
         .map((r) => resolveFieldLabel(r, doc, pageUrl).label || r.value)
         .filter(Boolean);
 
+      const radioGroupLabel =
+        cleanLabelText(el.closest("fieldset")?.querySelector("legend")?.textContent) ||
+        cleanLabelText(el.closest("[role='radiogroup']")?.getAttribute("aria-label")) ||
+        sectionHeading ||
+        nearbyText ||
+        label;
+
       const fieldId = allocateUniqueFieldId(el, id, name, usedFieldIds, fallbackCounter);
       fields.push({
         field_id: fieldId,
         tag: "input",
         type: "radio",
         control_type: formatControlType("input", "radio"),
-        label,
-        label_evidence: evidence,
+        label: radioGroupLabel,
+        label_evidence: radioGroupLabel !== label ? "Fieldset/group heading" : evidence,
         name,
         id,
         placeholder,
@@ -378,9 +525,13 @@ export function detectFormFields(doc: Document, pageUrl = ""): DetectedField[] {
             .map((o) => o.text.trim() || o.value)
             .filter(Boolean)
         : tag === "custom_select"
-          ? Array.from(el.querySelectorAll("[role='option'], option, li, lyte-drop-item"))
-              .map((o) => o.textContent?.trim() || "")
-              .filter(Boolean)
+          ? Array.from(
+              el.querySelectorAll("[role='option'], option, li, lyte-drop-item, [data-value]")
+            )
+              .map((o) =>
+                cleanLabelText(o.getAttribute("data-value") || o.textContent)
+              )
+              .filter((txt) => Boolean(txt) && !/^choose$/i.test(txt))
           : undefined;
 
     const groupRole = classifyGroupRole(el, tag, label, options);
@@ -404,9 +555,10 @@ export function detectFormFields(doc: Document, pageUrl = ""): DetectedField[] {
       finalLabel = "Country Code";
     }
 
-    const hasExisting =
-      tag === "input" || tag === "textarea"
-        ? Boolean((el as HTMLInputElement | HTMLTextAreaElement).value.trim())
+    const hasExisting = isContentEditable
+      ? Boolean((el.textContent || "").trim())
+      : tag === "input" || tag === "textarea"
+        ? Boolean(((el as HTMLInputElement | HTMLTextAreaElement).value || "").trim())
         : false;
 
     fields.push({
