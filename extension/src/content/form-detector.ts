@@ -162,10 +162,48 @@ function formatControlType(tag: DetectedField["tag"], type: string): string {
 const REPEATED_ENTRY_SELECTOR =
   ".education, .employment, [class*='repeatableEducationEntry'], [class*='repeatableWorkEntry'], [data-automation-id^='workExperience-'], [data-automation-id^='education-'], oc-experience-edit-form, oc-education-edit-form, .experience-item, .education-item, .work-entry, .education-entry";
 
+const WORKDAY_FKIT_RE = /^(workExperience|education)-(\d+)--/;
+
+function getWorkdaySectionIndex(
+  doc: Document,
+  prefix: "workExperience" | "education",
+  instanceId: string
+): number {
+  const seen: string[] = [];
+  const nodes = doc.querySelectorAll<HTMLElement>(
+    `[id^="${prefix}-"], [data-fkit-id^="${prefix}-"]`
+  );
+  for (const node of Array.from(nodes)) {
+    const raw = node.getAttribute("id") || node.getAttribute("data-fkit-id") || "";
+    const m = WORKDAY_FKIT_RE.exec(raw);
+    if (m && m[1] === prefix && !seen.includes(m[2])) {
+      seen.push(m[2]);
+    }
+  }
+  const idx = seen.indexOf(instanceId);
+  return idx >= 0 ? idx : 0;
+}
+
 function extractRepeatedSectionContext(
   el: HTMLElement,
-  sectionHeading: string
+  sectionHeading: string,
+  doc: Document
 ): { section_kind?: "experience" | "education"; section_index?: number } {
+  const fkitVal =
+    el.getAttribute("id") ||
+    el.closest<HTMLElement>("[data-fkit-id]")?.getAttribute("data-fkit-id") ||
+    "";
+  const fkitMatch = WORKDAY_FKIT_RE.exec(fkitVal);
+  if (fkitMatch) {
+    const prefix = fkitMatch[1] as "workExperience" | "education";
+    const kind: "experience" | "education" =
+      prefix === "education" ? "education" : "experience";
+    return {
+      section_kind: kind,
+      section_index: getWorkdaySectionIndex(doc, prefix, fkitMatch[2]),
+    };
+  }
+
   const entry = el.closest<HTMLElement>(REPEATED_ENTRY_SELECTOR);
   if (!entry) return {};
 
@@ -295,9 +333,26 @@ export function resolveFieldLabel(
     if (parts.length > 0) return { label: parts.join(" "), evidence: "ARIA labelledby" };
   }
 
-  // 4. aria-label
+  // 4. aria-label (combine spinbutton Month/Day/Year with enclosing fieldset/formField label)
   const ariaLabel = cleanLabelText(el.getAttribute("aria-label"));
   if (ariaLabel && !isGeneratedIdentifier(ariaLabel)) {
+    if (
+      el.getAttribute("role") === "spinbutton" &&
+      /^(month|day|year)$/i.test(ariaLabel)
+    ) {
+      const groupLabel = cleanLabelText(
+        el.closest("fieldset")?.querySelector("legend")?.textContent ||
+          el
+            .closest('[data-automation-id^="formField"]')
+            ?.querySelector("label, legend")?.textContent
+      );
+      if (groupLabel && !isNonLabelUiToken(groupLabel)) {
+        return {
+          label: `${groupLabel.replace(/\*/g, "").trim()} ${ariaLabel}`,
+          evidence: "Spinbutton group label",
+        };
+      }
+    }
     return { label: ariaLabel, evidence: "ARIA label" };
   }
 
@@ -521,13 +576,27 @@ export function detectFormFields(doc: Document, pageUrl = ""): DetectedField[] {
 
     if (tag === "input" && IGNORED_INPUT_TYPES.has(type)) continue;
 
+    // Skip Workday ghost companion <input type="text"> sitting next to button[aria-haspopup="listbox"]
+    if (
+      tag === "input" &&
+      type === "text" &&
+      !el.getAttribute("id") &&
+      !el.getAttribute("name") &&
+      !el.getAttribute("aria-label") &&
+      !el.getAttribute("placeholder") &&
+      (el.parentElement?.querySelector('button[aria-haspopup="listbox"]') ||
+        el.closest('[data-automation-id^="formField"]')?.querySelector('button[aria-haspopup="listbox"]'))
+    ) {
+      continue;
+    }
+
     const { label, evidence } = resolveFieldLabel(el, doc, pageUrl);
     const name = el.getAttribute("name") || "";
     const id = el.getAttribute("id") || "";
     const placeholder = el.getAttribute("placeholder") || "";
     const autocomplete = el.getAttribute("autocomplete") || "";
     const sectionHeading = extractSectionHeading(el);
-    const repeatedCtx = extractRepeatedSectionContext(el, sectionHeading);
+    const repeatedCtx = extractRepeatedSectionContext(el, sectionHeading, doc);
     const nearbyText = extractNearbyContainerLabel(el).text;
 
     const combinedMeta = `${label} ${name} ${id} ${autocomplete}`;
