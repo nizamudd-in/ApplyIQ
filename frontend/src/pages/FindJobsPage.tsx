@@ -756,6 +756,19 @@ export function FindJobsPage() {
                     >
                       <FilePenLine className="h-3.5 w-3.5" /> Tailor PDF
                     </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate(
+                          `/outreach/contacts?company=${encodeURIComponent(job.company || "")}${
+                            job.saved_job_id ? `&jobId=${job.saved_job_id}` : ""
+                          }`
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-2xl border border-[#E6DDD3] bg-[#FAF7F2] text-[#2C1E16] hover:bg-[#F3ECE4] px-2.5 py-1 text-xs font-medium"
+                    >
+                      Find Hiring Contacts
+                    </button>
                   </div>
                 </div>
               </div>

@@ -649,7 +649,317 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+
+  // Career Outreach
+  outreachDashboard: () => request<OutreachDashboard>("/outreach/dashboard"),
+  outreachListCompanies: () => request<OutreachCompany[]>("/outreach/companies"),
+  outreachCreateCompany: (body: { name: string; website_url?: string; normalized_domain?: string; location?: string }) =>
+    request<OutreachCompany>("/outreach/companies", { method: "POST", body: JSON.stringify(body) }),
+  outreachDiscoverCompanies: (body: { role: string; location?: string; limit?: number }) =>
+    request<{ companies: OutreachCompany[]; provider_reports: Record<string, unknown> }>(
+      "/outreach/companies/discover",
+      { method: "POST", body: JSON.stringify(body) }
+    ),
+  outreachFindJobContacts: (jobId: string, body: { domain?: string; roles?: string[]; limit?: number } = {}) =>
+    request<{ contacts: OutreachContact[]; provider_errors: string[] }>(
+      `/outreach/jobs/${jobId}/find-contacts`,
+      { method: "POST", body: JSON.stringify(body) }
+    ),
+  outreachDiscoverContacts: (body: { company_id?: string; company_name?: string; domain?: string; roles?: string[]; limit?: number }) =>
+    request<{ contacts: OutreachContact[]; provider_errors: string[] }>(
+      "/outreach/contacts/discover",
+      { method: "POST", body: JSON.stringify(body) }
+    ),
+  outreachListContacts: (params?: { companyId?: string; jobId?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.companyId) qs.set("company_id", params.companyId);
+    if (params?.jobId) qs.set("job_id", params.jobId);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<OutreachContact[]>(`/outreach/contacts${suffix}`);
+  },
+  outreachFindEmails: (body: { contact_id?: string; full_name?: string; domain?: string; company_name?: string }) =>
+    request<{ emails: ProfessionalEmail[]; provider_errors: string[] }>(
+      "/outreach/emails/find",
+      { method: "POST", body: JSON.stringify(body) }
+    ),
+  outreachVerifyEmail: (body: { email: string; professional_email_id?: string }) =>
+    request<EmailVerification>("/outreach/emails/verify", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  outreachResearchCompany: (body: { company_id: string; force_refresh?: boolean }) =>
+    request<CompanyResearch>("/outreach/research/company", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  outreachListDrafts: () => request<OutreachEmailDraft[]>("/outreach/drafts"),
+  outreachGenerateDraft: (body: {
+    contact_id: string;
+    job_id?: string;
+    campaign_id?: string;
+    purpose: string;
+    tone: string;
+  }) =>
+    request<OutreachEmailDraft>("/outreach/drafts/generate", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  outreachUpdateDraft: (draftId: string, body: { subject?: string; body?: string; approved?: boolean }) =>
+    request<OutreachEmailDraft>(`/outreach/drafts/${draftId}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  outreachCreateGmailDraft: (draftId: string, recipientEmail = "") =>
+    request<OutreachEmailDraft>(
+      `/outreach/drafts/${draftId}/gmail-draft${recipientEmail ? `?recipient_email=${encodeURIComponent(recipientEmail)}` : ""}`,
+      { method: "POST" }
+    ),
+  outreachQueueDraft: (draftId: string, body: { recipient_email?: string } = {}) =>
+    request<OutreachMessage>(`/outreach/drafts/${draftId}/queue`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  outreachSendMessage: (messageId: string) =>
+    request<OutreachMessage>(`/outreach/messages/${messageId}/send`, { method: "POST" }),
+  outreachListCampaigns: () => request<OutreachCampaign[]>("/outreach/campaigns"),
+  outreachCreateCampaign: (body: {
+    name: string;
+    target_role?: string;
+    target_location?: string;
+    contact_ids?: string[];
+    daily_limit?: number;
+    followup_delays_days?: number[];
+  }) =>
+    request<OutreachCampaign>("/outreach/campaigns", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  outreachPreviewCampaign: (campaignId: string) =>
+    request<CampaignPreview>(`/outreach/campaigns/${campaignId}/preview`),
+  outreachApproveCampaign: (campaignId: string) =>
+    request<OutreachCampaign>(`/outreach/campaigns/${campaignId}/approve`, { method: "POST" }),
+  outreachPauseCampaign: (campaignId: string) =>
+    request<OutreachCampaign>(`/outreach/campaigns/${campaignId}/pause`, { method: "POST" }),
+  outreachResumeCampaign: (campaignId: string) =>
+    request<OutreachCampaign>(`/outreach/campaigns/${campaignId}/resume`, { method: "POST" }),
+  outreachScheduleFollowups: (campaignId: string) =>
+    request<{ scheduled_count: number }>(`/outreach/campaigns/${campaignId}/schedule-followups`, {
+      method: "POST",
+    }),
+  outreachProcessFollowups: () =>
+    request<{ drafts_created: number; cancelled: number }>("/outreach/followups/process", {
+      method: "POST",
+    }),
+  outreachGmailStatus: () => request<GmailStatus>("/outreach/gmail/status"),
+  outreachGmailAuthUrl: (includeReplyScope = false) =>
+    request<{ auth_url: string }>(`/outreach/gmail/auth-url?include_reply_scope=${includeReplyScope}`),
+  outreachGmailConnect: (body: { code: string; include_reply_scope?: boolean }) =>
+    request<GmailStatus>("/outreach/gmail/connect", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  outreachGmailDisconnect: () =>
+    request<GmailStatus>("/outreach/gmail/disconnect", { method: "POST" }),
+  outreachListInbox: () => request<OutreachThread[]>("/outreach/inbox"),
+  outreachSyncInbox: () =>
+    request<{ new_replies: OutreachReply[] }>("/outreach/inbox/sync", { method: "POST" }),
+  outreachClassifyReply: (replyId: string) =>
+    request<OutreachReply>(`/outreach/replies/${replyId}/classify`, { method: "POST" }),
+  outreachAddSuppression: (body: { email: string; reason?: string }) =>
+    request<{ id: string; email: string; reason: string }>("/outreach/suppressions", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  outreachAnalytics: () => request<OutreachAnalytics>("/outreach/analytics"),
 };
+
+export interface OutreachDashboard {
+  companies_count: number;
+  contacts_count: number;
+  verified_emails_count: number;
+  drafts_count: number;
+  campaigns_count: number;
+  sent_messages_count: number;
+  replies_count: number;
+  gmail_connected: boolean;
+}
+
+export interface OutreachCompany {
+  id: string;
+  name: string;
+  normalized_domain: string;
+  website_url: string;
+  careers_url: string;
+  industry: string;
+  location: string;
+  description: string;
+  source: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OutreachContact {
+  id: string;
+  company_id: string | null;
+  job_id: string | null;
+  full_name: string;
+  designation: string;
+  company_name: string;
+  department: string;
+  role_priority_tier: number;
+  linkedin_url: string;
+  is_current_employee: boolean;
+  confidence_score: number;
+  verification_status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProfessionalEmail {
+  id: string;
+  contact_id: string | null;
+  company_id: string | null;
+  email: string;
+  origin: string;
+  status: string;
+  confidence_score: number;
+  provider: string;
+  source_url: string;
+  created_at: string;
+}
+
+export interface EmailVerification {
+  id: string;
+  professional_email_id: string | null;
+  email: string;
+  provider: string;
+  result: string;
+  confidence_score: number;
+  provider_metadata_json: Record<string, unknown>;
+  verified_at: string;
+}
+
+export interface CompanyResearch {
+  id: string;
+  company_id: string;
+  industry: string;
+  summary: string;
+  products_json: string[];
+  technologies_json: string[];
+  open_roles_json: string[];
+  announcements_json: string[];
+  source_urls_json: string[];
+  prompt_version: string;
+  created_at: string;
+}
+
+export interface OutreachEmailDraft {
+  id: string;
+  campaign_id: string | null;
+  contact_id: string | null;
+  job_id: string | null;
+  purpose: string;
+  tone: string;
+  subject: string;
+  body: string;
+  alternatives_json: Array<{ label: string; subject: string; body: string }>;
+  personalization_explanation: string;
+  used_fact_ids_json: string[];
+  source_urls_json: string[];
+  gmail_draft_id: string;
+  approved: boolean;
+  approved_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OutreachMessage {
+  id: string;
+  thread_id: string | null;
+  campaign_id: string | null;
+  contact_id: string | null;
+  draft_id: string | null;
+  recipient_email: string;
+  purpose: string;
+  subject: string;
+  status: string;
+  gmail_message_id: string;
+  gmail_thread_id: string;
+  scheduled_for: string | null;
+  sent_at: string | null;
+  created_at: string;
+}
+
+export interface OutreachCampaign {
+  id: string;
+  name: string;
+  target_role: string;
+  target_location: string;
+  status: string;
+  approval_mode: string;
+  daily_limit: number;
+  send_window_start: string;
+  send_window_end: string;
+  followup_config_json: Record<string, unknown>;
+  is_globally_paused: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CampaignPreview {
+  campaign_id: string;
+  status: string;
+  is_globally_paused: boolean;
+  eligible_count: number;
+  total_contacts: number;
+  contacts: Array<{
+    contact_id: string;
+    full_name: string;
+    email: string;
+    state: string;
+    eligible: boolean;
+    reasons: string[];
+  }>;
+}
+
+export interface GmailStatus {
+  connected: boolean;
+  google_email: string;
+  scopes: string[];
+  oauth_configured: boolean;
+}
+
+export interface OutreachThread {
+  id: string;
+  campaign_id: string | null;
+  contact_id: string | null;
+  job_id: string | null;
+  gmail_thread_id: string;
+  subject: string;
+  is_closed: boolean;
+  last_message_at: string;
+}
+
+export interface OutreachReply {
+  id: string;
+  thread_id: string | null;
+  contact_id: string | null;
+  sender_email: string;
+  subject: string;
+  snippet: string;
+  classification: string;
+  suggested_reply: string;
+  received_at: string;
+}
+
+export interface OutreachAnalytics {
+  total_sent: number;
+  total_replies: number;
+  positive_replies: number;
+  reply_rate_percent: number;
+  pending_followups: number;
+  suppressed_count: number;
+}
 
 export type ExperienceLevel = "any" | "internship" | "entry" | "mid" | "senior";
 export type EmploymentType = "any" | "full_time" | "part_time" | "contract" | "internship";

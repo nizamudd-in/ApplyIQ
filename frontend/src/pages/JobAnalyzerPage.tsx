@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, SearchCheck, Trash2, XCircle } from "lucide-react";
 import { api, type JobAnalysisItem } from "@/api/client";
 import { Badge } from "@/components/ui/badge";
@@ -7,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 export function JobAnalyzerPage() {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [title, setTitle] = useState("");
   const [company, setCompany] = useState("");
@@ -177,6 +179,17 @@ export function JobAnalyzerPage() {
                   onClick={() => analyzeMutation.mutate(job.id)}
                 >
                   Analyze
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() =>
+                    navigate(
+                      `/outreach/contacts?jobId=${job.id}&company=${encodeURIComponent(job.company || "")}`
+                    )
+                  }
+                >
+                  Find Contacts
                 </Button>
                 <Button
                   size="sm"

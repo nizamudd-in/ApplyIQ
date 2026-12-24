@@ -109,7 +109,7 @@ describe("ATS Resume Studio", () => {
     );
 
     expect(await screen.findByText("Resume v1")).toBeInTheDocument();
-    expect(screen.getByText("ATS Match: 85%")).toBeInTheDocument();
+    expect(screen.getByText("ATS Score: 85%")).toBeInTheDocument();
 
     // Switch to Layout & Typography
     fireEvent.click(screen.getByRole("button", { name: "Layout & Typography" }));

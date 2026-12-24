@@ -12,6 +12,18 @@ import { OverviewPage } from "@/pages/OverviewPage";
 import { ProfilePage } from "@/pages/ProfilePage";
 import { RegisterPage } from "@/pages/RegisterPage";
 import { ResumeStudioPage } from "@/pages/ResumeStudioPage";
+import { OutreachDashboardPage } from "@/pages/outreach/OutreachDashboardPage";
+import { DiscoverCompaniesPage } from "@/pages/outreach/DiscoverCompaniesPage";
+import { FindContactsPage } from "@/pages/outreach/FindContactsPage";
+import { EmailFinderPage, EmailVerificationPage } from "@/pages/outreach/EmailFinderPage";
+import { EmailStudioPage } from "@/pages/outreach/EmailStudioPage";
+import { CampaignsPage } from "@/pages/outreach/CampaignsPage";
+import { OutreachInboxPage } from "@/pages/outreach/OutreachInboxPage";
+import {
+  GmailCallbackPage,
+  OutreachAnalyticsPage,
+  OutreachCrmPage,
+} from "@/pages/outreach/OutreachCrmPage";
 import { useAuthStore } from "@/store/authStore";
 
 const queryClient = new QueryClient({
@@ -56,6 +68,17 @@ export function App() {
             <Route path="answers" element={<AnswersPage />} />
             <Route path="tracker" element={<JobTrackerPage />} />
             <Route path="settings" element={<AISettingsPage />} />
+            <Route path="outreach/dashboard" element={<OutreachDashboardPage />} />
+            <Route path="outreach/companies" element={<DiscoverCompaniesPage />} />
+            <Route path="outreach/contacts" element={<FindContactsPage />} />
+            <Route path="outreach/email-finder" element={<EmailFinderPage />} />
+            <Route path="outreach/verification" element={<EmailVerificationPage />} />
+            <Route path="outreach/studio" element={<EmailStudioPage />} />
+            <Route path="outreach/campaigns" element={<CampaignsPage />} />
+            <Route path="outreach/inbox" element={<OutreachInboxPage />} />
+            <Route path="outreach/crm" element={<OutreachCrmPage />} />
+            <Route path="outreach/analytics" element={<OutreachAnalyticsPage />} />
+            <Route path="outreach/gmail/callback" element={<GmailCallbackPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/overview" replace />} />
         </Routes>

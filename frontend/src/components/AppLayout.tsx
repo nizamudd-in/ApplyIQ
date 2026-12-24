@@ -1,18 +1,26 @@
 import { useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
+  BarChart3,
   Briefcase,
+  Building2,
   Compass,
   FilePenLine,
   FileText,
+  Inbox,
   LayoutDashboard,
   LogOut,
+  Mail,
   Menu,
   MessageSquare,
+  Search,
   SearchCheck,
+  Send,
   Settings,
   ShieldCheck,
   User,
+  UserCheck,
+  Users,
   X,
 } from "lucide-react";
 import { api } from "@/api/client";
@@ -29,6 +37,19 @@ const navItems = [
   { to: "/answers", label: "Application Answers", icon: MessageSquare, active: true },
   { to: "/tracker", label: "Job Tracker", icon: Briefcase, active: true },
   { to: "/settings", label: "AI Settings", icon: Settings, active: true },
+];
+
+const outreachNavItems = [
+  { to: "/outreach/dashboard", label: "Outreach Dashboard", icon: LayoutDashboard },
+  { to: "/outreach/companies", label: "Discover Companies", icon: Building2 },
+  { to: "/outreach/contacts", label: "Find Contacts", icon: Users },
+  { to: "/outreach/email-finder", label: "Email Finder", icon: Search },
+  { to: "/outreach/verification", label: "Email Verification", icon: ShieldCheck },
+  { to: "/outreach/studio", label: "AI Email Studio", icon: Mail },
+  { to: "/outreach/campaigns", label: "Campaigns", icon: Send },
+  { to: "/outreach/inbox", label: "Outreach Inbox", icon: Inbox },
+  { to: "/outreach/crm", label: "Outreach CRM", icon: UserCheck },
+  { to: "/outreach/analytics", label: "Outreach Analytics", icon: BarChart3 },
 ];
 
 export function AppLayout() {
@@ -109,6 +130,31 @@ export function AppLayout() {
                 className={({ isActive }) =>
                   cn(
                     "flex items-center gap-2.5 px-4 min-h-11 md:min-h-10 py-1.5 rounded-full text-[15px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2C1E16]",
+                    isActive
+                      ? "bg-[#2C1E16] text-[#FBF9F6] shadow-[0_6px_16px_rgba(44,30,22,0.12)]"
+                      : "text-[#5C4D44] hover:text-[#2C1E16] hover:bg-[#F3ECE4]"
+                  )
+                }
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                {item.label}
+              </NavLink>
+            );
+          })}
+
+          <div className="pt-4 pb-1 px-4 text-[11px] font-semibold uppercase tracking-wider text-[#5C4D44]">
+            Career Outreach
+          </div>
+          {outreachNavItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                onClick={() => setMobileOpen(false)}
+                className={({ isActive }) =>
+                  cn(
+                    "flex items-center gap-2.5 px-4 min-h-10 py-1.5 rounded-full text-[14px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2C1E16]",
                     isActive
                       ? "bg-[#2C1E16] text-[#FBF9F6] shadow-[0_6px_16px_rgba(44,30,22,0.12)]"
                       : "text-[#5C4D44] hover:text-[#2C1E16] hover:bg-[#F3ECE4]"
