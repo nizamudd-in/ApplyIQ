@@ -12,6 +12,7 @@ from app.api.routes import (
     discovery,
     health,
     jobs,
+    outreach,
     profile,
     resumes,
     tailored_resumes,
@@ -60,6 +61,7 @@ def create_app() -> FastAPI:
     app.include_router(answers.router, prefix="/api/v1")
     app.include_router(automation.router, prefix="/api/v1")
     app.include_router(applications.router, prefix="/api/v1")
+    app.include_router(outreach.router, prefix="/api/v1")
 
     return app
 

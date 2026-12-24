@@ -16,6 +16,12 @@ class Job(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
     )
+    company_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("companies.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
     normalized_url: Mapped[str] = mapped_column(
         String(1024), index=True, default="", nullable=False
     )

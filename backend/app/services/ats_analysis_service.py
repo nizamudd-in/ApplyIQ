@@ -20,7 +20,69 @@ STOPWORDS = {
     "more", "than", "also", "who", "what", "when", "where", "how", "about", "well",
     "new", "high", "level", "good", "great", "plus", "preferred", "required",
     "responsibilities", "requirements", "qualifications", "company", "position",
+    "looking", "seeking", "candidate", "candidates", "apply", "applying", "join",
+    "help", "make", "best", "world", "people", "global", "leading", "fast", "paced",
+    "environment", "ideal", "passionate", "excellent", "communication", "written",
+    "verbal", "interpersonal", "problem", "solving", "detail", "oriented", "self",
+    "motivated", "collaborate", "collaboration", "cross", "functional", "stakeholders",
+    "deliver", "delivering", "ensure", "support", "supporting", "develop", "developing",
+    "manage", "managing", "create", "creating", "maintain", "maintaining", "design",
+    "designing", "implement", "implementing", "understanding", "knowledge", "proficiency",
+    "proficient", "familiarity", "minimum", "equivalent", "related", "field", "degree",
+    "bachelor", "bachelors", "master", "masters", "benefits", "salary", "equal",
+    "opportunity", "employer", "hybrid", "remote", "onsite", "full", "time", "part",
+    "day", "days", "week", "based", "location", "please", "note", "etc", "need",
+    "needs", "needed", "working", "worked", "proven", "track", "record", "demonstrated",
 }
+
+SKILL_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "k8s": ("kubernetes",),
+    "kubernetes": ("k8s",),
+    "postgres": ("postgresql",),
+    "postgresql": ("postgres",),
+    "js": ("javascript",),
+    "javascript": ("js",),
+    "ts": ("typescript",),
+    "typescript": ("ts",),
+    "py": ("python",),
+    "python": ("py",),
+    "node": ("node.js", "nodejs"),
+    "node.js": ("nodejs", "node"),
+    "nodejs": ("node.js", "node"),
+    "react": ("reactjs", "react.js"),
+    "reactjs": ("react", "react.js"),
+    "next.js": ("nextjs",),
+    "nextjs": ("next.js",),
+    "ci/cd": ("cicd", "ci cd"),
+    "cicd": ("ci/cd", "ci cd"),
+    "ml": ("machine learning",),
+    "machine learning": ("ml",),
+    "ai": ("artificial intelligence",),
+    "artificial intelligence": ("ai",),
+    "aws": ("amazon web services",),
+    "amazon web services": ("aws",),
+    "gcp": ("google cloud", "google cloud platform"),
+    "google cloud": ("gcp",),
+    "sklearn": ("scikit-learn",),
+    "scikit-learn": ("sklearn",),
+    "tf": ("tensorflow",),
+    "tensorflow": ("tf",),
+}
+
+
+def term_matches_text(term: str, text_lower: str) -> bool:
+    t = term.strip().lower()
+    if not t or not text_lower:
+        return False
+    variants = [t, *SKILL_SYNONYMS.get(t, ())]
+    if len(t) >= 4 and t.endswith("s") and not t.endswith("ss"):
+        variants.append(t[:-1])
+    elif len(t) >= 4 and not t.endswith("s"):
+        variants.append(f"{t}s")
+    for v in variants:
+        if re.search(rf"(?<!\w){re.escape(v)}(?!\w)", text_lower):
+            return True
+    return False
 
 STANDARD_HEADINGS = {
     "summary": "Summary",
@@ -203,9 +265,9 @@ class ATSAnalysisService:
             evidence = [
                 sec
                 for sec, txt in section_texts.items()
-                if re.search(rf"(?<!\w){re.escape(kw)}(?!\w)", txt.lower())
+                if term_matches_text(kw, txt.lower())
             ]
-            if evidence or re.search(rf"(?<!\w){re.escape(kw)}(?!\w)", searchable_text):
+            if evidence or term_matches_text(kw, searchable_text):
                 matched_keywords.append({"keyword": kw, "evidence_sections": evidence or ["pdf"]})
             else:
                 missing_keywords.append(kw)
@@ -217,7 +279,7 @@ class ATSAnalysisService:
         req_matched: list[str] = []
         req_missing: list[str] = []
         for sk in req_list:
-            if sk.lower() in searchable_text:
+            if term_matches_text(sk, searchable_text):
                 req_matched.append(sk)
             else:
                 req_missing.append(sk)
@@ -225,7 +287,7 @@ class ATSAnalysisService:
         pref_matched: list[str] = []
         pref_missing: list[str] = []
         for sk in pref_list:
-            if sk.lower() in searchable_text:
+            if term_matches_text(sk, searchable_text):
                 pref_matched.append(sk)
             else:
                 pref_missing.append(sk)
@@ -283,8 +345,49 @@ class ATSAnalysisService:
         kw_total = len(jd_keywords)
         kw_match_pct = round((len(matched_keywords) / kw_total) * 100) if kw_total else 100
 
+        # Composite 0-100 ATS readiness score (60 pts structural/PDF + 40 pts content/keyword)
+        check_weights = [10, 10, 10, 10, 8, 6, 6]
+        structural_score = sum(
+            w for chk, w in zip(checks, check_weights) if chk["passed"]
+        )
+
+        if kw_total > 0 or req_list:
+            req_pct = (len(req_matched) / len(req_list) * 100) if req_list else kw_match_pct
+            kw_component = (kw_match_pct * 0.5 + req_pct * 0.5) if req_list else kw_match_pct
+            content_score = round((kw_component / 100.0) * 40.0)
+        else:
+            has_summary = bool(section_texts.get("summary", "").strip())
+            skill_count = len(content.get("skills") or [])
+            has_exp_or_proj = bool((content.get("experiences") or []) or (content.get("projects") or []))
+            has_edu = bool(content.get("education") or [])
+            content_score = (
+                (10 if has_summary else 0)
+                + (10 if skill_count >= 5 else round((skill_count / 5.0) * 10))
+                + (12 if has_exp_or_proj else 0)
+                + (8 if has_edu else 0)
+            )
+
+        ats_score = max(0, min(100, int(round(structural_score + content_score))))
+        ats_ready_90_plus = ats_score >= 90
+
+        recommendations: list[str] = []
+        for chk in checks:
+            if not chk["passed"]:
+                recommendations.append(f"Fix {chk['name']}: {chk['detail']}")
+        if req_missing:
+            recommendations.append(
+                f"Add supported evidence for missing required skills if applicable: {', '.join(req_missing[:5])}"
+            )
+        elif missing_keywords and ats_score < 90:
+            recommendations.append(
+                f"Consider weaving in relevant JD terms where accurate: {', '.join(missing_keywords[:5])}"
+            )
+
         return {
             "disclaimer": ATS_DISCLAIMER,
+            "ats_score": ats_score,
+            "ats_ready_90_plus": ats_ready_90_plus,
+            "ats_recommendations": recommendations,
             "keyword_match_percent": kw_match_pct,
             "matched_keywords": matched_keywords,
             "missing_keywords": missing_keywords,

@@ -42,7 +42,7 @@ SEMANTIC_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "current_company",
         re.compile(
-            r"\b(current\s*company|current\s*employer|present\s*company|employer|company\s*name|company)\b",
+            r"\b(current\s*company|current\s*employer|present\s*company|employer)\b|^(?:(?!\b(?:previous|prior|former|past)\b).)*\bcompany(?:\s*name)?\b",
             re.I,
         ),
     ),

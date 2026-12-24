@@ -389,8 +389,18 @@ export function ResumeStudioPage() {
                     <CheckCircle2 className="h-3 w-3" /> Fact Grounded
                   </Badge>
                   {active.validation_report_json?.ats_analysis && (
-                    <Badge variant="neutral">
-                      ATS Match: {active.validation_report_json.ats_analysis.keyword_match_percent}%
+                    <Badge
+                      variant={
+                        (active.validation_report_json.ats_analysis.ats_score ??
+                          active.validation_report_json.ats_analysis.keyword_match_percent) >= 90
+                          ? "verified"
+                          : "neutral"
+                      }
+                    >
+                      ATS Score:{" "}
+                      {active.validation_report_json.ats_analysis.ats_score ??
+                        active.validation_report_json.ats_analysis.keyword_match_percent}
+                      %
                     </Badge>
                   )}
                 </div>

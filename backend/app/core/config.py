@@ -42,6 +42,40 @@ class Settings(BaseSettings):
     openrouter_resume_model: str = Field(default="", alias="OPENROUTER_RESUME_MODEL")
     openrouter_answer_model: str = Field(default="", alias="OPENROUTER_ANSWER_MODEL")
     openrouter_mapping_model: str = Field(default="", alias="OPENROUTER_MAPPING_MODEL")
+    openrouter_contact_research_model: str = Field(
+        default="", alias="OPENROUTER_CONTACT_RESEARCH_MODEL"
+    )
+    openrouter_company_research_model: str = Field(
+        default="", alias="OPENROUTER_COMPANY_RESEARCH_MODEL"
+    )
+    openrouter_email_personalization_model: str = Field(
+        default="", alias="OPENROUTER_EMAIL_PERSONALIZATION_MODEL"
+    )
+    openrouter_reply_classification_model: str = Field(
+        default="", alias="OPENROUTER_REPLY_CLASSIFICATION_MODEL"
+    )
+    openrouter_followup_generation_model: str = Field(
+        default="", alias="OPENROUTER_FOLLOWUP_GENERATION_MODEL"
+    )
+
+    # Career Outreach Providers, Gmail OAuth & Token Encryption
+    outreach_encryption_key: str = Field(default="", alias="OUTREACH_ENCRYPTION_KEY")
+    hunter_api_key: str = Field(default="", alias="HUNTER_API_KEY")
+    apollo_api_key: str = Field(default="", alias="APOLLO_API_KEY")
+    snov_client_id: str = Field(default="", alias="SNOV_CLIENT_ID")
+    snov_client_secret: str = Field(default="", alias="SNOV_CLIENT_SECRET")
+    prospeo_api_key: str = Field(default="", alias="PROSPEO_API_KEY")
+    zerobounce_api_key: str = Field(default="", alias="ZEROBOUNCE_API_KEY")
+    neverbounce_api_key: str = Field(default="", alias="NEVERBOUNCE_API_KEY")
+    google_oauth_client_id: str = Field(default="", alias="GOOGLE_OAUTH_CLIENT_ID")
+    google_oauth_client_secret: str = Field(default="", alias="GOOGLE_OAUTH_CLIENT_SECRET")
+    google_oauth_redirect_uri: str = Field(
+        default="http://localhost:5173/outreach/gmail/callback",
+        alias="GOOGLE_OAUTH_REDIRECT_URI",
+    )
+    outreach_provider_timeout_seconds: float = Field(
+        default=15.0, ge=3.0, le=60.0, alias="OUTREACH_PROVIDER_TIMEOUT_SECONDS"
+    )
 
     # Job Discovery (JobSpy + Firecrawl)
     firecrawl_api_key: str = Field(default="", alias="FIRECRAWL_API_KEY")

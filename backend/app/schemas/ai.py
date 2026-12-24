@@ -4,7 +4,18 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-AITaskName = Literal["extraction", "analysis", "resume", "answer", "mapping"]
+AITaskName = Literal[
+    "extraction",
+    "analysis",
+    "resume",
+    "answer",
+    "mapping",
+    "contact_research",
+    "company_research",
+    "email_personalization",
+    "reply_classification",
+    "followup_generation",
+]
 
 
 class AnalyzeJobRequest(BaseModel):

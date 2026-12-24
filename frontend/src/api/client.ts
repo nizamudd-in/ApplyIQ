@@ -226,6 +226,9 @@ export interface ResumeLayoutConfig {
 
 export interface ATSAnalysisReport {
   disclaimer: string;
+  ats_score?: number;
+  ats_ready_90_plus?: boolean;
+  ats_recommendations?: string[];
   keyword_match_percent: number;
   matched_keywords: Array<{ keyword: string; evidence_sections: string[] }>;
   missing_keywords: string[];

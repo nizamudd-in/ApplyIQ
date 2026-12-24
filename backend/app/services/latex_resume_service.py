@@ -199,7 +199,7 @@ class LatexResumeService:
         sections_map: dict[str, str] = {}
         if content.get("summary"):
             sections_map["summary"] = (
-                "\\section{Objective}\n" + escape_latex(content["summary"])
+                "\\section{Summary}\n" + escape_latex(content["summary"])
             )
 
         edu_list = content.get("education") or []

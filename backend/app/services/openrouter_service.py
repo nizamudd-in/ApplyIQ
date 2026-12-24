@@ -18,7 +18,18 @@ from app.schemas.ai import AIModelsResponse, AISettingResponse, AISettingUpdateR
 
 SchemaT = TypeVar("SchemaT", bound=BaseModel)
 
-TASK_NAMES: tuple[AITaskName, ...] = ("extraction", "analysis", "resume", "answer", "mapping")
+TASK_NAMES: tuple[AITaskName, ...] = (
+    "extraction",
+    "analysis",
+    "resume",
+    "answer",
+    "mapping",
+    "contact_research",
+    "company_research",
+    "email_personalization",
+    "reply_classification",
+    "followup_generation",
+)
 
 
 class OpenRouterService:
@@ -37,6 +48,11 @@ class OpenRouterService:
             "resume": settings.openrouter_resume_model,
             "answer": settings.openrouter_answer_model,
             "mapping": settings.openrouter_mapping_model,
+            "contact_research": settings.openrouter_contact_research_model,
+            "company_research": settings.openrouter_company_research_model,
+            "email_personalization": settings.openrouter_email_personalization_model,
+            "reply_classification": settings.openrouter_reply_classification_model,
+            "followup_generation": settings.openrouter_followup_generation_model,
         }
         default_tokens_map: dict[AITaskName, int] = {
             "mapping": 300,
@@ -44,6 +60,11 @@ class OpenRouterService:
             "analysis": 1000,
             "answer": 800,
             "resume": 1400,
+            "contact_research": 900,
+            "company_research": 1200,
+            "email_personalization": 1000,
+            "reply_classification": 400,
+            "followup_generation": 800,
         }
         model = env_map[task].strip() or settings.openrouter_default_model.strip()
         return model, 0.1, default_tokens_map.get(task, 1000)

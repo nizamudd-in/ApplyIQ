@@ -254,3 +254,78 @@ def test_resume_download_filename_uses_company_and_post(client: TestClient) -> N
     assert dl.status_code == 200
     cd = dl.headers.get("content-disposition", "")
     assert "TargetCo_Inc_Staff_Backend_Engineer_v1.docx" in cd
+
+
+def test_ats_90_plus_scoring_synonyms_and_grounded_optimizer() -> None:
+    from app.schemas.tailored_resume import GroundedSkill, TailoredResumeContent
+    from app.services.resume_tailoring_service import ResumeTailoringService
+
+    raw_content = TailoredResumeContent(
+        summary="",
+        summary_fact_ids=[],
+        skills=[GroundedSkill(name="Python", source_fact_ids=["f1"])],
+    )
+    context = {
+        "skills": [
+            {"name": "Python", "fact_ids": ["f1"]},
+            {"name": "PostgreSQL", "fact_ids": ["f2"]},
+            {"name": "Kubernetes", "fact_ids": ["f3"]},
+            {"name": "FastAPI", "fact_ids": ["f4"]},
+        ],
+        "experiences": [
+            {
+                "role": "Backend Engineer",
+                "organization": "Acme Corp",
+                "start_date": "2022",
+                "end_date": "Present",
+                "fact_ids": ["f5"],
+            }
+        ],
+    }
+    jd = (
+        "We are looking for a passionate candidate with strong communication skills "
+        "to join our fast paced team. Required: Python, Postgres, K8s, FastAPI."
+    )
+    optimized = ResumeTailoringService._optimize_grounded_ats_content(
+        raw_content,
+        context=context,
+        job_description=jd,
+        required_skills=["Python", "Postgres", "K8s", "FastAPI"],
+        preferred_skills=[],
+    )
+    skill_names = {s.name for s in optimized.skills}
+    assert {"Python", "PostgreSQL", "Kubernetes", "FastAPI"} <= skill_names
+    assert optimized.summary != ""
+    assert len(optimized.summary_fact_ids) >= 1
+
+    content_dict = optimized.model_dump()
+    content_dict["header"] = {
+        "full_name": "Alex Rivera",
+        "email": "alex@example.com",
+        "phone": "+1-555-0100",
+        "linkedin": "https://linkedin.com/in/alex",
+    }
+    content_dict["experiences"] = [
+        {
+            "organization": "Acme Corp",
+            "role": "Backend Engineer",
+            "start_date": "2022",
+            "end_date": "Present",
+            "bullets": [{"text": "Built FastAPI services backed by PostgreSQL and Kubernetes."}],
+        }
+    ]
+    content_dict["education"] = [
+        {"institution": "State Univ", "degree": "BS", "field_of_study": "CS", "graduation_date": "2021"}
+    ]
+    pdf_bytes = _make_sample_pdf_bytes(
+        "Alex Rivera alex@example.com Backend Engineer Python FastAPI PostgreSQL Kubernetes Acme Corp"
+    )
+    report = ATSAnalysisService.analyze(
+        content=content_dict,
+        job_description=jd,
+        required_skills=["Python", "Postgres", "K8s", "FastAPI"],
+        pdf_bytes=pdf_bytes,
+    )
+    assert report["ats_score"] >= 90
+    assert report["ats_ready_90_plus"] is True
+    assert report["required_skills_missing"] == []
