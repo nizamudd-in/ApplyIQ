@@ -239,6 +239,30 @@ class GmailConnectRequest(BaseModel):
     include_reply_scope: bool = False
 
 
+class OutreachMessageQueueRequest(BaseModel):
+    recipient_email: str = Field(default="", max_length=320)
+    scheduled_for: datetime | None = None
+
+
+class OutreachMessageResponse(BaseModel):
+    id: UUID
+    thread_id: UUID | None
+    campaign_id: UUID | None
+    contact_id: UUID | None
+    draft_id: UUID | None
+    recipient_email: str
+    purpose: str
+    subject: str
+    status: str
+    gmail_message_id: str
+    gmail_thread_id: str
+    scheduled_for: datetime | None
+    sent_at: datetime | None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
 class OutreachThreadResponse(BaseModel):
     id: UUID
     campaign_id: UUID | None

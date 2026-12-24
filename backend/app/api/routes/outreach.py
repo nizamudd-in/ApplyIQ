@@ -20,17 +20,21 @@ from app.schemas.outreach import (
     EmailVerificationResponse,
     EmailVerifyRequest,
     FollowupConfigRequest,
+    GmailConnectRequest,
     GmailStatusResponse,
     JobFindContactsRequest,
     OutreachCampaignResponse,
     OutreachContactResponse,
     OutreachDashboardResponse,
     OutreachEmailDraftResponse,
+    OutreachMessageQueueRequest,
+    OutreachMessageResponse,
     OutreachThreadResponse,
     ProfessionalEmailResponse,
     SuppressionCreateRequest,
 )
 from app.services.outreach.discovery_orchestrator import OutreachDiscoveryOrchestrator
+from app.services.outreach.gmail_service import GmailOutreachService
 from app.services.outreach.outreach_service import OutreachService
 from app.services.outreach.research_and_draft_service import OutreachAIService
 
@@ -283,6 +287,81 @@ def configure_followups(
         "stop_on_bounce": seq.stop_on_bounce,
         "stop_on_opt_out": seq.stop_on_opt_out,
     }
+
+
+@router.post("/drafts/{draft_id}/gmail-draft", response_model=OutreachEmailDraftResponse)
+async def create_gmail_draft(
+    draft_id: UUID,
+    recipient_email: str = Query(default=""),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> OutreachEmailDraftResponse:
+    draft = await GmailOutreachService.create_gmail_draft(
+        db, current_user.id, draft_id, recipient_email=recipient_email
+    )
+    return OutreachEmailDraftResponse.model_validate(draft)
+
+
+@router.post(
+    "/drafts/{draft_id}/queue",
+    response_model=OutreachMessageResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def queue_draft(
+    draft_id: UUID,
+    payload: OutreachMessageQueueRequest | None = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> OutreachMessageResponse:
+    req = payload or OutreachMessageQueueRequest()
+    msg = GmailOutreachService.queue_approved_draft(
+        db,
+        current_user.id,
+        draft_id,
+        recipient_email=req.recipient_email,
+        scheduled_for=req.scheduled_for,
+    )
+    return OutreachMessageResponse.model_validate(msg)
+
+
+@router.post("/messages/{message_id}/send", response_model=OutreachMessageResponse)
+async def send_message(
+    message_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> OutreachMessageResponse:
+    msg = await GmailOutreachService.send_message(db, current_user.id, message_id)
+    return OutreachMessageResponse.model_validate(msg)
+
+
+@router.get("/gmail/auth-url")
+def gmail_auth_url(
+    include_reply_scope: bool = Query(default=False),
+    include_compose_scope: bool = Query(default=False),
+    current_user: User = Depends(get_current_user),
+) -> dict:
+    return {
+        "auth_url": GmailOutreachService.build_auth_url(
+            current_user.id,
+            include_reply_scope=include_reply_scope,
+            include_compose_scope=include_compose_scope,
+        )
+    }
+
+
+@router.post("/gmail/connect", response_model=GmailStatusResponse)
+async def gmail_connect(
+    payload: GmailConnectRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> GmailStatusResponse:
+    await GmailOutreachService.connect_with_code(
+        db,
+        current_user.id,
+        code=payload.code,
+        include_reply_scope=payload.include_reply_scope,
+    )
+    return OutreachService.get_gmail_status(db, current_user.id)
 
 
 @router.get("/gmail/status", response_model=GmailStatusResponse)
