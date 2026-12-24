@@ -162,7 +162,7 @@ class PreparationService:
 
                 # 3. GENERATING_RESUME
                 _advance(PreparationStatus.GENERATING_RESUME)
-                template = str(payload.user_preferences.get("resume_template", "jakes_resume"))
+                template = str(payload.user_preferences.get("resume_template", "clean_a4"))
                 tailored = await ResumeTailoringService.tailor_resume(
                     db, user_id=user_id, job_id=job.id, template=template
                 )

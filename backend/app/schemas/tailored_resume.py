@@ -30,7 +30,7 @@ class TailorResumeRequest(BaseModel):
     job_title: str = Field(default="", max_length=255)
     company: str = Field(default="", max_length=255)
     master_resume_id: UUID | None = None
-    template: str = Field(default="jakes_resume", max_length=64)
+    template: str = Field(default="clean_a4", max_length=64)
     layout: LayoutConfig | None = None
 
 

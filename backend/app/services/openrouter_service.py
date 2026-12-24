@@ -38,8 +38,15 @@ class OpenRouterService:
             "answer": settings.openrouter_answer_model,
             "mapping": settings.openrouter_mapping_model,
         }
+        default_tokens_map: dict[AITaskName, int] = {
+            "mapping": 300,
+            "extraction": 900,
+            "analysis": 1000,
+            "answer": 800,
+            "resume": 1400,
+        }
         model = env_map[task].strip() or settings.openrouter_default_model.strip()
-        return model, 0.1, 2000
+        return model, 0.1, default_tokens_map.get(task, 1000)
 
     @staticmethod
     def get_models_summary(db: Session, user_id: UUID) -> AIModelsResponse:
@@ -175,8 +182,10 @@ class OpenRouterService:
             }
             start = time.monotonic()
             attempts_for_model = (max_retries + 1) if model_idx == 0 else 1
+            retried_for_402 = False
+            attempt = 0
 
-            for attempt in range(attempts_for_model):
+            while attempt < attempts_for_model:
                 prompt_tokens = 0
                 completion_tokens = 0
                 try:
@@ -188,6 +197,18 @@ class OpenRouterService:
                         or resp.headers.get("openrouter-request-id")
                         or ""
                     )
+
+                    if resp.status_code == 402 and not retried_for_402:
+                        _, err_msg = OpenRouterService._parse_provider_error(resp)
+                        m_afford = re.search(r"can only afford\s+(\d+)", err_msg, re.I)
+                        if m_afford:
+                            affordable = int(m_afford.group(1))
+                            reduced = max(150, affordable - 100)
+                            if affordable >= 250 and reduced < int(body["max_tokens"]):
+                                retried_for_402 = True
+                                total_retries += 1
+                                body["max_tokens"] = reduced
+                                continue
 
                     if resp.status_code == 429 or resp.status_code >= 500:
                         last_error = f"HTTP_{resp.status_code}"
@@ -206,6 +227,7 @@ class OpenRouterService:
                                 base_delay = 0.4 * (2**attempt)
                             jitter = random.uniform(0.05, 0.25)
                             await asyncio.sleep(base_delay + jitter)
+                            attempt += 1
                             continue
 
                         status_label = "RATE_LIMITED" if resp.status_code == 429 else "PROVIDER_ERROR"
@@ -308,6 +330,7 @@ class OpenRouterService:
                     if attempt < attempts_for_model - 1:
                         total_retries += 1
                         await asyncio.sleep(0.4 * (2**attempt) + random.uniform(0.05, 0.25))
+                        attempt += 1
                         continue
                     OpenRouterService._log_usage(
                         db,

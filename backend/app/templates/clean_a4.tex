@@ -1,0 +1,37 @@
+%-------------------------
+% Clean A4 Compact Resume Template (Controlled)
+% License : MIT
+%------------------------
+
+\documentclass[{{PAPER_SIZE}},{{FONT_SIZE}}]{article}
+\usepackage[margin={{MARGIN_IN}}in]{geometry}
+\usepackage[hidelinks]{hyperref}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage[T1]{fontenc}
+{{FONT_PACKAGE}}
+\IfFileExists{setspace.sty}{\usepackage{setspace}}{}
+\ifdefined\pdftexversion
+  \IfFileExists{glyphtounicode.tex}{\input{glyphtounicode}}{}
+\fi
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+{{LINE_SPACING}}
+\titleformat{\section}{\large\bfseries\scshape}{}{0em}{}[\titlerule]
+\titlespacing*{\section}{0pt}{7pt}{4pt}
+\setlist[itemize]{leftmargin=1.2em,itemsep=1pt,topsep=2pt,parsep=0pt}
+
+\ifdefined\pdfgentounicode
+  \pdfgentounicode=1
+\fi
+
+\newcommand{\role}[3]{\textbf{#1} \hfill #3\\ \textit{#2}\vspace{1pt}}
+
+\begin{document}
+
+{{HEADING_BLOCK}}
+
+{{SECTIONS_BLOCK}}
+
+\end{document}
