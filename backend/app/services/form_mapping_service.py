@@ -89,6 +89,170 @@ class AmbiguousFieldClassification(BaseModel):
     reason: str = ""
 
 
+class BatchFieldClassificationItem(BaseModel):
+    field_id: str
+    normalized_key: str = "UNMAPPED"
+    confidence: float = 0.0
+    reason: str = ""
+
+
+class BatchAmbiguousFieldClassification(BaseModel):
+    items: list[BatchFieldClassificationItem] = []
+
+
+class BatchOptionResolutionItem(BaseModel):
+    field_id: str
+    matched_option: str = ""
+    confidence: float = 0.0
+    reason: str = ""
+
+
+class BatchOptionResolution(BaseModel):
+    items: list[BatchOptionResolutionItem] = []
+
+
+UNIQUE_PROFILE_KEYS: frozenset[str] = frozenset(
+    {
+        "salutation",
+        "first_name",
+        "last_name",
+        "full_name",
+        "email",
+        "phone_country_code",
+        "phone",
+        "linkedin_url",
+        "github_url",
+        "website_url",
+        "current_company",
+        "current_job_title",
+        "university",
+        "degree",
+        "field_of_study",
+        "graduation_year",
+        "experience_years",
+        "postal_code",
+        "city",
+        "state",
+        "country",
+        "address",
+    }
+)
+
+_AUTOCOMPLETE_SEMANTIC_MAP: dict[str, str] = {
+    "given-name": "first_name",
+    "family-name": "last_name",
+    "name": "full_name",
+    "email": "email",
+    "tel": "phone",
+    "tel-national": "phone",
+    "tel-country-code": "phone_country_code",
+    "postal-code": "postal_code",
+    "street-address": "address",
+    "address-line1": "address",
+    "address-level2": "city",
+    "address-level1": "state",
+    "country": "country",
+    "country-name": "country",
+    "organization": "current_company",
+    "organization-title": "current_job_title",
+    "url": "website_url",
+}
+
+
+def _score_field_for_key(
+    field: ApplicationFieldMetadata,
+    semantic_name: str,
+    pattern: re.Pattern[str],
+    specificity_bonus: float = 0.0,
+) -> float:
+    """Compute weighted multi-signal match score for (field, semantic_key)."""
+    if field.group_role == "salutation":
+        return 1.5 if semantic_name == "salutation" else 0.0
+    if field.group_role == "country_code":
+        return 1.5 if semantic_name == "phone_country_code" else 0.0
+
+    score = 0.0
+    if field.label and pattern.search(field.label):
+        score += 0.95
+    ac = (field.autocomplete or "").strip().lower()
+    if ac and _AUTOCOMPLETE_SEMANTIC_MAP.get(ac) == semantic_name:
+        score += 0.90
+    if field.placeholder and pattern.search(field.placeholder):
+        score += 0.75
+    if field.name and not GENERATED_ID_RE.match(field.name.strip()):
+        cleaned_name = field.name.replace("_", " ").replace("-", " ")
+        if pattern.search(cleaned_name):
+            score += 0.70
+    if field.nearby_text and pattern.search(field.nearby_text):
+        score += 0.35
+    return score + specificity_bonus if score > 0.0 else 0.0
+
+
+def _hungarian_max_weight(weights: list[list[float]]) -> dict[int, int]:
+    """Solve maximum-weight bipartite matching (rows -> cols) via Kuhn-Munkres.
+
+    Returns {row_idx: col_idx} for positive-weight assignments.
+    """
+    n_rows = len(weights)
+    n_cols = len(weights[0]) if n_rows else 0
+    if n_rows == 0 or n_cols == 0:
+        return {}
+
+    n = max(n_rows, n_cols)
+    max_w = max((w for row in weights for w in row), default=0.0)
+    cost = [[max_w] * n for _ in range(n)]
+    for i in range(n_rows):
+        for j in range(n_cols):
+            cost[i][j] = max_w - max(0.0, weights[i][j])
+
+    u = [0.0] * (n + 1)
+    v = [0.0] * (n + 1)
+    p = [0] * (n + 1)
+    way = [0] * (n + 1)
+
+    for i in range(1, n + 1):
+        p[0] = i
+        j0 = 0
+        minv = [float("inf")] * (n + 1)
+        used = [False] * (n + 1)
+        while True:
+            used[j0] = True
+            i0 = p[j0]
+            delta = float("inf")
+            j1 = 0
+            for j in range(1, n + 1):
+                if not used[j]:
+                    cur = cost[i0 - 1][j - 1] - u[i0] - v[j]
+                    if cur < minv[j]:
+                        minv[j] = cur
+                        way[j] = j0
+                    if minv[j] < delta:
+                        delta = minv[j]
+                        j1 = j
+            for j in range(n + 1):
+                if used[j]:
+                    u[p[j]] += delta
+                    v[j] -= delta
+                else:
+                    minv[j] -= delta
+            j0 = j1
+            if p[j0] == 0:
+                break
+        while True:
+            j1 = way[j0]
+            p[j0] = p[j1]
+            j0 = j1
+            if j0 == 0:
+                break
+
+    result: dict[int, int] = {}
+    for j in range(1, n + 1):
+        i = p[j]
+        if 1 <= i <= n_rows and 1 <= j <= n_cols and weights[i - 1][j - 1] > 0.0:
+            result[i - 1] = j - 1
+    return result
+
+
 def _confidence_label(conf: float) -> Literal["High", "Medium", "Low"]:
     if conf >= 0.85:
         return "High"
@@ -130,6 +294,33 @@ def _match_options(proposed: str, options: list[str], multi: bool) -> str:
     return proposed
 
 
+def _option_matches_list(proposed: str, options: list[str]) -> bool:
+    if not proposed or not options:
+        return True
+    prop_low = proposed.strip().lower()
+    if any(opt.strip().lower() == prop_low for opt in options):
+        return True
+    # Multi-value comma-separated check
+    tokens = [t.strip().lower() for t in re.split(r"[,;\n]+", proposed) if t.strip()]
+    opt_set = {opt.strip().lower() for opt in options}
+    return bool(tokens) and all(t in opt_set for t in tokens)
+
+
+def _derive_provenance(
+    item: FieldMappingItem,
+) -> Literal["VERIFIED", "INFERRED", "POLICY_BLOCKED", "UNMAPPED"]:
+    if item.mapping_source == "policy_blocked":
+        return "POLICY_BLOCKED"
+    if item.mapping_source in ("ai_assisted", "ai_generated", "ai_option_resolver"):
+        return "INFERRED"
+    if item.is_verified or (
+        item.mapping_source in ("deterministic", "verified_profile", "cover_letter_generator")
+        and item.status == "READY"
+    ):
+        return "VERIFIED"
+    return "UNMAPPED"
+
+
 def _with_evidence(field: ApplicationFieldMetadata, item: FieldMappingItem) -> FieldMappingItem:
     item.control_type = field.control_type or field.type or field.tag
     item.placeholder = field.placeholder
@@ -147,6 +338,7 @@ def _with_evidence(field: ApplicationFieldMetadata, item: FieldMappingItem) -> F
     item.confidence_label = _confidence_label(item.confidence)
     if item.mapping_status == "UNMAPPED":
         item.mapping_status = _derive_mapping_status(item.status, item.confidence)
+    item.provenance = _derive_provenance(item)
     return item
 
 
@@ -221,14 +413,17 @@ class FormMappingService:
         cover_letter_has_pdf: bool = False,
     ) -> list[FieldMappingItem]:
         profile = db.scalar(select(CandidateProfile).where(CandidateProfile.user_id == user_id))
-        edu = db.scalar(
-            select(Education)
-            .where(
-                Education.user_id == user_id,
-                Education.verification_status == VerificationStatus.VERIFIED,
+        edus = list(
+            db.scalars(
+                select(Education)
+                .where(
+                    Education.user_id == user_id,
+                    Education.verification_status == VerificationStatus.VERIFIED,
+                )
+                .order_by(Education.created_at.desc())
             )
-            .order_by(Education.created_at.desc())
         )
+        edu = edus[0] if edus else None
         experiences = list(
             db.scalars(
                 select(Experience)
@@ -256,14 +451,68 @@ class FormMappingService:
             FormMappingService.classify_field_semantics(f) == "phone_country_code" for f in fields
         )
 
-        mappings: list[FieldMappingItem] = []
-        for field in fields:
-            semantic = FormMappingService.classify_field_semantics(field)
+        # Global collision-free 1-to-1 assignment partitioned per repeated section entry
+        unique_keys = list(UNIQUE_PROFILE_KEYS)
+        pattern_by_key = dict(SEMANTIC_RULES)
+        rule_bonus = {
+            name: (len(SEMANTIC_RULES) - i) * 0.001
+            for i, (name, _) in enumerate(SEMANTIC_RULES)
+        }
+        partitions: dict[tuple[str, int], list[tuple[int, list[float]]]] = {}
+        for idx, f in enumerate(fields):
+            if f.is_file_input or f.type == "file":
+                continue
+            s_text = " ".join(
+                p for p in (_clean_semantic_text(f), f.nearby_text, f.section_heading) if p
+            ).strip()
+            if AnswerGenerationService.detect_sensitive_category(s_text) is not None:
+                continue
+            row_scores = [
+                _score_field_for_key(
+                    f, key, pattern_by_key[key], rule_bonus.get(key, 0.0)
+                )
+                if key in pattern_by_key
+                else (
+                    0.90
+                    if _AUTOCOMPLETE_SEMANTIC_MAP.get((f.autocomplete or "").strip().lower())
+                    == key
+                    else 0.0
+                )
+                for key in unique_keys
+            ]
+            if any(s > 0.0 for s in row_scores):
+                part_key = (f.section_kind or "", f.section_index or 0)
+                partitions.setdefault(part_key, []).append((idx, row_scores))
+
+        assigned_unique: dict[int, str] = {}
+        for part_rows in partitions.values():
+            eligible_indices = [r[0] for r in part_rows]
+            weight_matrix = [r[1] for r in part_rows]
+            matched = _hungarian_max_weight(weight_matrix)
+            for row_i, col_j in matched.items():
+                if weight_matrix[row_i][col_j] >= 0.45:
+                    assigned_unique[eligible_indices[row_i]] = unique_keys[col_j]
+
+        mappings: list[FieldMappingItem | None] = [None] * len(fields)
+        ambiguous_indices: list[int] = []
+
+        for idx, field in enumerate(fields):
+            raw_semantic = FormMappingService.classify_field_semantics(field)
+            if idx in assigned_unique:
+                semantic = assigned_unique[idx]
+            elif raw_semantic in UNIQUE_PROFILE_KEYS:
+                # Prevent weaker colliding field from duplicating an already-assigned unique key
+                semantic = "UNMAPPED"
+            else:
+                semantic = raw_semantic
             semantic_text = _clean_semantic_text(field)
+            safety_text = " ".join(
+                p for p in (semantic_text, field.nearby_text, field.section_heading) if p
+            ).strip()
 
             # 1. File inputs -> user-driven attachment only
             if semantic == "cover_letter_file":
-                mappings.append(
+                mappings[idx] = (
                     FieldMappingItem(
                         field_id=field.field_id,
                         label=field.label,
@@ -287,7 +536,7 @@ class FormMappingService:
                 continue
 
             if semantic == "resume_file":
-                mappings.append(
+                mappings[idx] = (
                     FieldMappingItem(
                         field_id=field.field_id,
                         label=field.label,
@@ -305,10 +554,10 @@ class FormMappingService:
                 )
                 continue
 
-            # 2. Sensitive / legal fields -> never guess
-            sensitive_cat = AnswerGenerationService.detect_sensitive_category(semantic_text)
+            # 2. Sensitive / legal / EEO / consent fields -> never guess or send to AI
+            sensitive_cat = AnswerGenerationService.detect_sensitive_category(safety_text)
             if sensitive_cat is not None:
-                mappings.append(
+                mappings[idx] = (
                     FieldMappingItem(
                         field_id=field.field_id,
                         label=field.label,
@@ -318,8 +567,9 @@ class FormMappingService:
                         proposed_value="",
                         confidence=1.0,
                         mapping_source="policy_blocked",
-                        reason=f"Sensitive/legal declaration ({sensitive_cat}) requires user input.",
+                        reason=f"Sensitive/legal declaration ({sensitive_cat}) requires explicit user input.",
                         status="NEEDS_USER_INPUT",
+                        mapping_status="NEEDS_REVIEW",
                         is_verified=False,
                         requires_user_confirmation=True,
                     )
@@ -328,7 +578,7 @@ class FormMappingService:
 
             # 3. Salutation -> never map to first_name; ask user if unknown
             if semantic == "salutation":
-                mappings.append(
+                mappings[idx] = (
                     FieldMappingItem(
                         field_id=field.field_id,
                         label=field.label,
@@ -353,13 +603,16 @@ class FormMappingService:
                 edu=edu,
                 exp=exp,
                 prev_exp=prev_exp,
+                edus=edus,
+                experiences=experiences,
+                section_index=field.section_index or 0,
                 skills_list=skills_list,
                 links=links,
                 has_separate_country_code=has_separate_country_code,
             )
             if resolved is not None:
                 cand_path, val, fact_ids, reason = resolved
-                mappings.append(
+                mappings[idx] = (
                     FieldMappingItem(
                         field_id=field.field_id,
                         label=field.label,
@@ -380,7 +633,7 @@ class FormMappingService:
 
             # 5. Cover letter text field -> use generated fact-grounded cover letter when available
             if semantic == "cover_letter" and cover_letter_text:
-                mappings.append(
+                mappings[idx] = (
                     FieldMappingItem(
                         field_id=field.field_id,
                         label=field.label,
@@ -413,7 +666,7 @@ class FormMappingService:
                 ans = await AnswerGenerationService.resolve_or_generate(
                     db, user_id=user_id, question=question_text, job_id=job_id
                 )
-                mappings.append(
+                mappings[idx] = (
                     FieldMappingItem(
                         field_id=field.field_id,
                         label=field.label,
@@ -435,88 +688,235 @@ class FormMappingService:
                 )
                 continue
 
-            # 6. Unknown / ambiguous -> optional AI-assisted classification (NEEDS_REVIEW), else UNMAPPED
-            ai_item = await FormMappingService._ai_classify_ambiguous_field(
-                db, user_id=user_id, field=field
-            )
-            if ai_item is not None:
-                mappings.append(_with_evidence(field, ai_item))
-                continue
+            # 7. Defer remaining ambiguous fields for single batched AI classification
+            ambiguous_indices.append(idx)
 
-            mappings.append(
-                _with_evidence(
-                    field,
-                    FieldMappingItem(
-                        field_id=field.field_id,
-                        label=field.label,
-                        label_evidence=field.label_evidence,
-                        semantic_field="UNMAPPED",
-                        candidate_field="UNMAPPED",
-                        proposed_value="",
-                        confidence=0.0,
-                        mapping_source="none",
-                        reason=(
-                            "No deterministic or evidence-backed mapping found "
-                            f"(evidence: {field.label_evidence or 'none'})."
+        if ambiguous_indices:
+            batch_items = await FormMappingService._ai_classify_ambiguous_fields_batch(
+                db, user_id=user_id, fields=[fields[i] for i in ambiguous_indices]
+            )
+            for idx in ambiguous_indices:
+                field = fields[idx]
+                ai_item = batch_items.get(field.field_id)
+                if ai_item is not None:
+                    mappings[idx] = _with_evidence(field, ai_item)
+                else:
+                    mappings[idx] = _with_evidence(
+                        field,
+                        FieldMappingItem(
+                            field_id=field.field_id,
+                            label=field.label,
+                            label_evidence=field.label_evidence,
+                            semantic_field="UNMAPPED",
+                            candidate_field="UNMAPPED",
+                            proposed_value="",
+                            confidence=0.0,
+                            mapping_source="none",
+                            reason=(
+                                "No deterministic or evidence-backed mapping found "
+                                f"(evidence: {field.label_evidence or 'none'})."
+                            ),
+                            status="UNMAPPED",
+                            mapping_status="UNMAPPED",
+                            is_verified=False,
+                            requires_user_confirmation=True,
                         ),
-                        status="UNMAPPED",
-                        mapping_status="UNMAPPED",
-                        is_verified=False,
-                        requires_user_confirmation=True,
-                    ),
-                )
-            )
+                    )
 
-        return [_with_evidence(f, m) for f, m in zip(fields, mappings, strict=False)]
+        finalized = [
+            _with_evidence(f, m)
+            for f, m in zip(fields, mappings, strict=False)
+            if m is not None
+        ]
+
+        # 8. Batched AI option-resolution fallback for dropdowns where deterministic option match missed
+        unresolved_opt_pairs: list[tuple[ApplicationFieldMetadata, FieldMappingItem]] = []
+        for f, m in zip(fields, finalized, strict=False):
+            if (
+                f.options
+                and m.proposed_value
+                and m.mapping_source != "policy_blocked"
+                and m.status == "READY"
+                and not _option_matches_list(m.proposed_value, f.options)
+            ):
+                unresolved_opt_pairs.append((f, m))
+
+        if unresolved_opt_pairs:
+            resolved_opts = await FormMappingService._ai_resolve_unmatched_options_batch(
+                db, user_id=user_id, pairs=unresolved_opt_pairs
+            )
+            for m in finalized:
+                if m.field_id in resolved_opts:
+                    matched_opt, conf, reason = resolved_opts[m.field_id]
+                    m.proposed_value = matched_opt
+                    m.mapping_source = "ai_option_resolver"
+                    m.provenance = "INFERRED"
+                    m.confidence = min(0.8, conf)
+                    m.confidence_label = _confidence_label(m.confidence)
+                    m.mapping_status = "NEEDS_REVIEW"
+                    m.reason = reason or f"Matched dropdown option '{matched_opt}' via AI; review required."
+
+        return finalized
+
+    @staticmethod
+    async def _ai_resolve_unmatched_options_batch(
+        db: Session,
+        *,
+        user_id: UUID,
+        pairs: list[tuple[ApplicationFieldMetadata, FieldMappingItem]],
+    ) -> dict[str, tuple[str, float, str]]:
+        payload = [
+            {
+                "field_id": f.field_id,
+                "label": f.label,
+                "candidate_value": m.proposed_value,
+                "options": f.options[:40],
+            }
+            for f, m in pairs
+        ]
+        options_by_id = {f.field_id: set(f.options) for f, _ in pairs}
+        try:
+            res = await OpenRouterService.complete_structured(
+                db=db,
+                user_id=user_id,
+                task="mapping",
+                system_prompt=(
+                    "Match each candidate_value to the single exact string from its options list. "
+                    "Never invent an option not in the list. "
+                    'Return JSON: {"items": [{"field_id": "string", "matched_option": "string", "confidence": 0.0, "reason": "string"}]}.'
+                ),
+                user_prompt=f"Option matching requests:\n{payload}",
+                response_schema=BatchOptionResolution,
+            )
+            out: dict[str, tuple[str, float, str]] = {}
+            for item in res.items:
+                allowed = options_by_id.get(item.field_id, set())
+                if item.matched_option in allowed and item.confidence >= 0.55:
+                    out[item.field_id] = (item.matched_option, item.confidence, item.reason)
+            return out
+        except Exception:
+            return {}
 
     @staticmethod
     async def _ai_classify_ambiguous_field(
         db: Session, *, user_id: UUID, field: ApplicationFieldMetadata
     ) -> FieldMappingItem | None:
-        hint = " ".join(p for p in (field.label, field.placeholder, field.nearby_text) if p).strip()
-        if not hint:
-            return None
+        items = await FormMappingService._ai_classify_ambiguous_fields_batch(
+            db, user_id=user_id, fields=[field]
+        )
+        return items.get(field.field_id)
+
+    @staticmethod
+    async def _ai_classify_ambiguous_fields_batch(
+        db: Session, *, user_id: UUID, fields: list[ApplicationFieldMetadata]
+    ) -> dict[str, FieldMappingItem]:
+        """Classify all ambiguous form fields in a single batched structured LLM call."""
+        hints: list[dict[str, str]] = []
+        field_by_id: dict[str, ApplicationFieldMetadata] = {}
+        for field in fields:
+            hint = " ".join(
+                p for p in (field.label, field.placeholder, field.nearby_text) if p
+            ).strip()
+            if not hint:
+                continue
+            field_by_id[field.field_id] = field
+            hints.append(
+                {
+                    "field_id": field.field_id,
+                    "label": field.label,
+                    "placeholder": field.placeholder,
+                    "section": field.section_heading,
+                    "nearby_text": field.nearby_text,
+                    "control_type": field.control_type or field.type,
+                }
+            )
+        if not hints:
+            return {}
         try:
+            if len(hints) == 1:
+                only_field = field_by_id[hints[0]["field_id"]]
+                single_res = await OpenRouterService.complete_structured(
+                    db=db,
+                    user_id=user_id,
+                    task="mapping",
+                    system_prompt=(
+                        "Classify a job application form field into one normalized key "
+                        "(first_name, last_name, full_name, email, phone, country_code, "
+                        "address, city, state, country, postal_code, linkedin_url, github_url, "
+                        "portfolio_url, current_company, current_job_title, education, degree, "
+                        "university, graduation_year, skills, experience_years, cover_letter, or UNMAPPED). "
+                        "Never guess from generated IDs. "
+                        'Return a single JSON object: {"normalized_key": "string", "confidence": 0.0, "reason": "string"}.'
+                    ),
+                    user_prompt=(
+                        f"Label: {only_field.label}\nPlaceholder: {only_field.placeholder}\n"
+                        f"Section: {only_field.section_heading}\nNearby text: {only_field.nearby_text}\n"
+                        f"Control type: {only_field.control_type or only_field.type}"
+                    ),
+                    response_schema=AmbiguousFieldClassification,
+                )
+                if single_res.normalized_key != "UNMAPPED" and single_res.confidence >= 0.55:
+                    return {
+                        only_field.field_id: FieldMappingItem(
+                            field_id=only_field.field_id,
+                            label=only_field.label,
+                            label_evidence=only_field.label_evidence,
+                            semantic_field=single_res.normalized_key,
+                            candidate_field=f"ai_suggested:{single_res.normalized_key}",
+                            proposed_value="",
+                            confidence=min(0.8, single_res.confidence),
+                            mapping_source="ai_assisted",
+                            reason=single_res.reason
+                            or "AI-suggested semantic classification; review required.",
+                            status="NEEDS_USER_INPUT",
+                            mapping_status="NEEDS_REVIEW",
+                            is_verified=False,
+                            requires_user_confirmation=True,
+                        )
+                    }
+                return {}
+
             ai_res = await OpenRouterService.complete_structured(
                 db=db,
                 user_id=user_id,
                 task="mapping",
                 system_prompt=(
-                    "Classify a job application form field into one normalized key "
+                    "Classify each job application form field into one normalized key "
                     "(first_name, last_name, full_name, email, phone, country_code, "
                     "address, city, state, country, postal_code, linkedin_url, github_url, "
                     "portfolio_url, current_company, current_job_title, education, degree, "
                     "university, graduation_year, skills, experience_years, cover_letter, or UNMAPPED). "
                     "Never guess from generated IDs. "
-                    'Return a single JSON object: {"normalized_key": "string", "confidence": 0.0, "reason": "string"}.'
+                    'Return JSON: {"items": [{"field_id": "string", "normalized_key": "string", "confidence": 0.0, "reason": "string"}]}.'
                 ),
-                user_prompt=(
-                    f"Label: {field.label}\nPlaceholder: {field.placeholder}\n"
-                    f"Section: {field.section_heading}\nNearby text: {field.nearby_text}\n"
-                    f"Control type: {field.control_type or field.type}"
-                ),
-                response_schema=AmbiguousFieldClassification,
+                user_prompt=f"Fields:\n{hints}",
+                response_schema=BatchAmbiguousFieldClassification,
             )
-            if ai_res.normalized_key != "UNMAPPED" and ai_res.confidence >= 0.55:
-                return FieldMappingItem(
-                    field_id=field.field_id,
-                    label=field.label,
-                    label_evidence=field.label_evidence,
-                    semantic_field=ai_res.normalized_key,
-                    candidate_field=f"ai_suggested:{ai_res.normalized_key}",
-                    proposed_value="",
-                    confidence=min(0.8, ai_res.confidence),
-                    mapping_source="ai_assisted",
-                    reason=ai_res.reason
-                    or "AI-suggested semantic classification; review required.",
-                    status="NEEDS_USER_INPUT",
-                    mapping_status="NEEDS_REVIEW",
-                    is_verified=False,
-                    requires_user_confirmation=True,
-                )
+            results: dict[str, FieldMappingItem] = {}
+            for item in ai_res.items:
+                field = field_by_id.get(item.field_id)
+                if not field:
+                    continue
+                if item.normalized_key != "UNMAPPED" and item.confidence >= 0.55:
+                    results[item.field_id] = FieldMappingItem(
+                        field_id=field.field_id,
+                        label=field.label,
+                        label_evidence=field.label_evidence,
+                        semantic_field=item.normalized_key,
+                        candidate_field=f"ai_suggested:{item.normalized_key}",
+                        proposed_value="",
+                        confidence=min(0.8, item.confidence),
+                        mapping_source="ai_assisted",
+                        reason=item.reason
+                        or "AI-suggested semantic classification; review required.",
+                        status="NEEDS_USER_INPUT",
+                        mapping_status="NEEDS_REVIEW",
+                        is_verified=False,
+                        requires_user_confirmation=True,
+                    )
+            return results
         except Exception:
-            return None
-        return None
+            return {}
 
     @staticmethod
     def _resolve_semantic_value(
@@ -526,10 +926,23 @@ class FormMappingService:
         edu: Education | None,
         exp: Experience | None,
         prev_exp: Experience | None = None,
+        edus: list[Education] | None = None,
+        experiences: list[Experience] | None = None,
+        section_index: int = 0,
         skills_list: list[Skill] | None = None,
         links: dict,
         has_separate_country_code: bool,
     ) -> tuple[str, str, list[str], str] | None:
+        target_edu = (
+            edus[section_index]
+            if edus is not None and 0 <= section_index < len(edus)
+            else (edu if section_index == 0 else None)
+        )
+        target_exp = (
+            experiences[section_index]
+            if experiences is not None and 0 <= section_index < len(experiences)
+            else (exp if section_index == 0 else None)
+        )
         full_name = profile.full_name if profile else ""
         first_name, last_name = _split_name(full_name)
         phone_raw = profile.phone if profile else ""
@@ -598,20 +1011,20 @@ class FormMappingService:
                 "Mapped to verified candidate skills.",
             )
         if semantic == "graduation_year":
-            fids = [str(x) for x in (edu.source_fact_ids or [])] if edu else []
-            grad = edu.graduation_date if edu else ""
+            fids = [str(x) for x in (target_edu.source_fact_ids or [])] if target_edu else []
+            grad = target_edu.graduation_date if target_edu else ""
             year = grad[:4] if grad and len(grad) >= 4 and grad[:4].isdigit() else grad
             return (
-                "education.graduation_year",
+                f"education[{section_index}].graduation_year" if section_index else "education.graduation_year",
                 year,
                 fids,
                 "Mapped to verified graduation year.",
             )
         if semantic == "education":
-            fids = [str(x) for x in (edu.source_fact_ids or [])] if edu else []
-            summary_edu = f"{edu.degree} — {edu.institution}".strip(" —") if edu else ""
+            fids = [str(x) for x in (target_edu.source_fact_ids or [])] if target_edu else []
+            summary_edu = f"{target_edu.degree} — {target_edu.institution}".strip(" —") if target_edu else ""
             return (
-                "education.summary",
+                f"education[{section_index}].summary" if section_index else "education.summary",
                 summary_edu,
                 fids,
                 "Mapped to verified education.",
@@ -645,42 +1058,42 @@ class FormMappingService:
                 "Mapped to website URL.",
             )
         if semantic == "current_company":
-            fids = [str(x) for x in (exp.source_fact_ids or [])] if exp else []
+            fids = [str(x) for x in (target_exp.source_fact_ids or [])] if target_exp else []
             return (
-                "experience.organization",
-                exp.organization if exp else "",
+                f"experience[{section_index}].organization" if section_index else "experience.organization",
+                target_exp.organization if target_exp else "",
                 fids,
-                "Mapped to latest verified employer.",
+                "Mapped to verified employer.",
             )
         if semantic == "current_job_title":
-            fids = [str(x) for x in (exp.source_fact_ids or [])] if exp else []
+            fids = [str(x) for x in (target_exp.source_fact_ids or [])] if target_exp else []
             return (
-                "experience.role",
-                exp.role if exp else "",
+                f"experience[{section_index}].role" if section_index else "experience.role",
+                target_exp.role if target_exp else "",
                 fids,
-                "Mapped to latest verified job title.",
+                "Mapped to verified job title.",
             )
         if semantic == "university":
-            fids = [str(x) for x in (edu.source_fact_ids or [])] if edu else []
+            fids = [str(x) for x in (target_edu.source_fact_ids or [])] if target_edu else []
             return (
-                "education.institution",
-                edu.institution if edu else "",
+                f"education[{section_index}].institution" if section_index else "education.institution",
+                target_edu.institution if target_edu else "",
                 fids,
                 "Mapped to verified university/institution.",
             )
         if semantic == "degree":
-            fids = [str(x) for x in (edu.source_fact_ids or [])] if edu else []
+            fids = [str(x) for x in (target_edu.source_fact_ids or [])] if target_edu else []
             return (
-                "education.degree",
-                edu.degree if edu else "",
+                f"education[{section_index}].degree" if section_index else "education.degree",
+                target_edu.degree if target_edu else "",
                 fids,
                 "Mapped to verified degree.",
             )
         if semantic == "field_of_study":
-            fids = [str(x) for x in (edu.source_fact_ids or [])] if edu else []
+            fids = [str(x) for x in (target_edu.source_fact_ids or [])] if target_edu else []
             return (
-                "education.field_of_study",
-                edu.field_of_study if edu else "",
+                f"education[{section_index}].field_of_study" if section_index else "education.field_of_study",
+                target_edu.field_of_study if target_edu else "",
                 fids,
                 "Mapped to verified field of study.",
             )

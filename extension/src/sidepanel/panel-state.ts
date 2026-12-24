@@ -18,6 +18,9 @@ export interface MappingPreview {
   confidence_label?: string;
   status: string;
   mapping_status?: "MAPPED" | "NEEDS_REVIEW" | "UNMAPPED" | "UNSUPPORTED";
+  mapping_source?: string;
+  provenance?: "VERIFIED" | "INFERRED" | "POLICY_BLOCKED" | "UNMAPPED";
+  source_fact_ids?: string[];
   reason: string;
 }
 
@@ -72,6 +75,7 @@ export interface TabPanelState {
   preparation: PreparationPayload | null;
   fieldEdits: Record<string, FieldEditState>;
   autofillReportText: string;
+  stepHistory?: Array<{ url: string; fieldCount: number; timestamp: number }>;
   updatedAt: number;
 }
 
@@ -188,12 +192,28 @@ export function mergeExtractionIntoTabState(
       ? prev.manualJdText
       : mergedJob.job_description || "";
 
+  const prevSteps = prev.stepHistory ?? [];
+  const lastStep = prevSteps[prevSteps.length - 1];
+  const currentUrl = extraction.job.page_url || prev.lastUrl;
+  const shouldRecordStep =
+    extraction.fields.length > 0 &&
+    (!lastStep ||
+      lastStep.url !== currentUrl ||
+      lastStep.fieldCount !== extraction.fields.length);
+  const nextStepHistory = shouldRecordStep
+    ? [
+        ...prevSteps.slice(-19),
+        { url: currentUrl, fieldCount: extraction.fields.length, timestamp: Date.now() },
+      ]
+    : prevSteps;
+
   return {
     ...prev,
-    lastUrl: extraction.job.page_url || prev.lastUrl,
+    lastUrl: currentUrl,
     lastTitle: extraction.job.page_title || prev.lastTitle,
     lastExtraction: mergedExtraction,
     manualJdText: nextManualJd,
+    stepHistory: nextStepHistory,
     updatedAt: Date.now(),
   };
 }

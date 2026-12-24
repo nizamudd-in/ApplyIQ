@@ -1,6 +1,6 @@
 import { isExtensionMessage } from "../shared/messages";
 import type { PageExtractionResult } from "../shared/schemas";
-import { performAutofillAsync } from "./autofill-engine";
+import { performAutofillAsync, undoLastAutofill } from "./autofill-engine";
 import { detectFormFields } from "./form-detector";
 import { extractJobFromDocument } from "./page-extractor";
 
@@ -44,6 +44,26 @@ export function scanCurrentPage(
   }
 
   return { job, fields, warnings };
+}
+
+const RELEVANT_MUTATION_SELECTOR =
+  "form, input, textarea, select, [role='radiogroup'], [role='list'], [role='combobox'], [role='listbox'], [contenteditable='true'], lyte-dropdown, spl-input, spl-textarea, main, article, [data-automation-id], [data-qa], [class*='description']";
+
+function hasRelevantDomMutation(mutations: MutationRecord[]): boolean {
+  if (mutations.length > 12) return true;
+  for (const m of mutations) {
+    if (m.type !== "childList") continue;
+    for (const nodeList of [m.addedNodes, m.removedNodes]) {
+      for (const n of Array.from(nodeList)) {
+        if (n.nodeType !== 1) continue;
+        const el = n as Element;
+        if (el.matches?.(RELEVANT_MUTATION_SELECTOR) || el.querySelector?.(RELEVANT_MUTATION_SELECTOR)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
 }
 
 export function attachSpaAndMutationObserver(
@@ -90,7 +110,11 @@ export function attachSpaAndMutationObserver(
   window.addEventListener("popstate", onNav);
   window.addEventListener("hashchange", onNav);
 
-  const observer = new MutationObserver(() => scheduleScan(false));
+  const observer = new MutationObserver((mutations) => {
+    if (hasRelevantDomMutation(mutations)) {
+      scheduleScan(false);
+    }
+  });
   if (document.body) {
     observer.observe(document.body, { childList: true, subtree: true });
   }
@@ -164,6 +188,12 @@ if (!w.__jobpilotListenerRegistered && typeof chrome !== "undefined" && chrome.r
       ).then((report) => {
         sendResponse({ type: "AUTOFILL_DONE", payload: report });
       });
+      return true;
+    }
+
+    if (message.type === "UNDO_AUTOFILL") {
+      const undoReport = undoLastAutofill(document);
+      sendResponse({ type: "UNDO_DONE", payload: undoReport });
       return true;
     }
     return false;

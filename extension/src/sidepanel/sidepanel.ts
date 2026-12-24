@@ -1,4 +1,11 @@
 import type { ApprovedFieldMapping, AutofillReport } from "../content/autofill-engine";
+import type { UndoReport } from "../content/undo-manager";
+import {
+  encodeFrameFieldId,
+  groupMappingsByFrame,
+  mergeAutofillReports,
+  mergeUndoReports,
+} from "../shared/frame-router";
 import type { PageExtractionResult } from "../shared/schemas";
 import {
   createEmptyTabState,
@@ -33,6 +40,7 @@ const coverLetterPreview = document.getElementById("cover-letter-preview") as HT
 const copyCoverLetterBtn = document.getElementById("copy-cover-letter-btn") as HTMLButtonElement;
 const downloadCoverLetterBtn = document.getElementById("download-cover-letter-btn") as HTMLButtonElement;
 const autofillBtn = document.getElementById("autofill-btn") as HTMLButtonElement;
+const undoAutofillBtn = document.getElementById("undo-autofill-btn") as HTMLButtonElement;
 const loginError = document.getElementById("login-error")!;
 const contextSummaryEl = document.getElementById("context-summary")!;
 const jdDetailsEl = document.getElementById("jd-details")!;
@@ -46,6 +54,7 @@ const autofillReportEl = document.getElementById("autofill-report")!;
 let activeTabId: number | null = null;
 let tabState: TabPanelState | null = null;
 let currentResume: { id: string; version: number; format: "pdf" | "docx" } | null = null;
+const lastFilledFrameIds = new Set<number>([0]);
 const activePollingPrepIds = new Set<string>();
 const cancelledPrepIds = new Set<string>();
 
@@ -266,6 +275,17 @@ function renderPreview(
     const confLabel =
       m.confidence_label ||
       ((m.confidence ?? 0) >= 0.85 ? "High" : (m.confidence ?? 0) >= 0.55 ? "Medium" : "Low");
+    const prov =
+      m.provenance ||
+      (m.mapping_source === "policy_blocked"
+        ? "POLICY_BLOCKED"
+        : m.mapping_source === "ai_assisted" || m.mapping_source === "ai_option_resolver"
+          ? "INFERRED"
+          : isMapped
+            ? "VERIFIED"
+            : "UNMAPPED");
+    const provClass = prov === "VERIFIED" ? "green" : "amber";
+    const factCount = m.source_fact_ids?.length ?? 0;
 
     const savedEdit = state.fieldEdits[m.field_id];
     const currentValue = savedEdit?.value !== undefined ? savedEdit.value : m.proposed_value || "";
@@ -283,11 +303,11 @@ function renderPreview(
              <span class="muted">Manual assign:</span>
              <select data-manual-assign="${escapeHtml(m.field_id)}" style="background:#FFFFFF;color:#2C1E16;border:1px solid #E6DDD3;border-radius:8px;padding:3px 6px;font-size:11px">
                ${manualOptions
-                 .map(
-                   (opt) =>
-                     `<option value="${opt}" ${opt === currentManualAssign ? "selected" : ""}>${opt || "-- Select field --"}</option>`
-                 )
-                 .join("")}
+          .map(
+            (opt) =>
+              `<option value="${opt}" ${opt === currentManualAssign ? "selected" : ""}>${opt || "-- Select field --"}</option>`
+          )
+          .join("")}
              </select>
            </div>`
         : `<div class="muted">${escapeHtml(m.reason)}</div>`;
@@ -297,17 +317,19 @@ function renderPreview(
     row.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
         <strong>${escapeHtml(visibleLabel)}</strong>
-        <span class="badge ${isMapped ? "green" : "amber"}">${escapeHtml(mStatus)}</span>
+        <div style="display:flex;gap:4px;align-items:center;">
+          ${prov !== "UNMAPPED" ? `<span class="badge ${provClass}">${escapeHtml(prov)}</span>` : ""}
+          <span class="badge ${isMapped ? "green" : "amber"}">${escapeHtml(mStatus)}</span>
+        </div>
       </div>
       <div class="muted" style="margin-top:2px">
-        Control: ${escapeHtml(controlType)} · Mapped: <strong>${escapeHtml(mappedField)}</strong> · Evidence: ${escapeHtml(evidence)} · Confidence: ${escapeHtml(confLabel)}
+        Control: ${escapeHtml(controlType)} · Mapped: <strong>${escapeHtml(mappedField)}</strong> · Evidence: ${escapeHtml(evidence)} · Confidence: ${escapeHtml(confLabel)}${factCount > 0 ? ` · Facts: ${factCount}` : ""}
       </div>
       ${unmappedDetails}
-      ${
-        showValueInput && m.status !== "USER_ACTION_REQUIRED"
-          ? `<input type="text" data-field-id="${escapeHtml(m.field_id)}" value="${escapeHtml(currentValue)}" placeholder="${m.status === "READY" ? "" : "Enter value to fill (optional)"}" />
+      ${showValueInput && m.status !== "USER_ACTION_REQUIRED"
+        ? `<input type="text" data-field-id="${escapeHtml(m.field_id)}" value="${escapeHtml(currentValue)}" placeholder="${m.status === "READY" ? "" : "Enter value to fill (optional)"}" />
              <label class="muted"><input type="checkbox" data-skip-id="${escapeHtml(m.field_id)}" ${currentSkip ? "checked" : ""} /> Skip</label>`
-          : ""
+        : ""
       }
     `;
     mappingsList.appendChild(row);
@@ -406,6 +428,11 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     if (tab.url) tabState.lastUrl = tab.url;
     if (tab.title) tabState.lastTitle = tab.title;
     updateActiveTabHeader(tabState.lastUrl, tabState.lastTitle);
+    if (changeInfo.status === "complete" && tabState.preparation) {
+      const msg = "Page updated — click Analyze & Prepare to map new step fields.";
+      tabState.prepStatusText = msg;
+      prepStatus.textContent = msg;
+    }
     void saveTabPanelState(tabState);
   }
 });
@@ -487,25 +514,33 @@ logoutBtn.addEventListener("click", () => {
 async function sendMessageToTabWithRetry<T>(
   tabId: number,
   message: unknown,
-  tabUrl?: string
+  tabUrl?: string,
+  frameId?: number
 ): Promise<T> {
   const sendOnce = () =>
     new Promise<T>((resolve, reject) => {
-      chrome.tabs.sendMessage(tabId, message, (res) => {
+      const cb = (res: unknown) => {
         if (chrome.runtime.lastError) {
           reject(new Error(chrome.runtime.lastError.message));
           return;
         }
         resolve(res as T);
-      });
+      };
+      if (typeof frameId === "number") {
+        chrome.tabs.sendMessage(tabId, message, { frameId }, cb);
+      } else {
+        chrome.tabs.sendMessage(tabId, message, cb);
+      }
     });
 
   try {
     return await sendOnce();
   } catch {
+    const target: chrome.scripting.InjectionTarget =
+      typeof frameId === "number" ? { tabId, frameIds: [frameId] } : { tabId, allFrames: true };
     try {
       await chrome.scripting.executeScript({
-        target: { tabId },
+        target,
         files: ["content-script.js"],
       });
     } catch (injectErr) {
@@ -514,7 +549,7 @@ async function sendMessageToTabWithRetry<T>(
         const granted = await chrome.permissions.request({ origins: [`${origin}/*`] });
         if (granted) {
           await chrome.scripting.executeScript({
-            target: { tabId },
+            target,
             files: ["content-script.js"],
           });
           return sendOnce();
@@ -523,6 +558,26 @@ async function sendMessageToTabWithRetry<T>(
       throw injectErr;
     }
     return sendOnce();
+  }
+}
+
+async function discoverTabFrameIds(tabId: number): Promise<number[]> {
+  if (!chrome.scripting?.executeScript) return [0];
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      files: ["content-script.js"],
+    });
+    const results = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      func: () => true,
+    });
+    const ids = Array.from(
+      new Set(results.map((r) => r.frameId).filter((id): id is number => typeof id === "number"))
+    );
+    return ids.length > 0 ? ids : [0];
+  } catch {
+    return [0];
   }
 }
 
@@ -664,13 +719,44 @@ async function extractActiveTab(): Promise<{ tabId: number; extracted: PageExtra
     throw new Error("Cannot scan browser internal pages. Open a job posting tab.");
   }
   await switchToTab(tab.id, tab.url || "", tab.title || "");
-  const res = await sendMessageToTabWithRetry<{ payload?: PageExtractionResult }>(
+  const frameIds = await discoverTabFrameIds(tab.id);
+  const topRes = await sendMessageToTabWithRetry<{ payload?: PageExtractionResult }>(
     tab.id,
     { type: "EXTRACT_PAGE" },
-    tab.url
+    tab.url,
+    0
   );
-  if (!res?.payload) throw new Error("Page extraction failed.");
-  const extracted = res.payload;
+  if (!topRes?.payload) throw new Error("Page extraction failed.");
+  const extracted: PageExtractionResult = {
+    job: topRes.payload.job,
+    fields: [...topRes.payload.fields],
+    warnings: [...topRes.payload.warnings],
+  };
+
+  for (const fid of frameIds) {
+    if (fid === 0) continue;
+    try {
+      const subRes = await sendMessageToTabWithRetry<{ payload?: PageExtractionResult }>(
+        tab.id,
+        { type: "EXTRACT_PAGE" },
+        tab.url,
+        fid
+      );
+      if (subRes?.payload?.fields?.length) {
+        for (const f of subRes.payload.fields) {
+          extracted.fields.push({
+            ...f,
+            field_id: encodeFrameFieldId(fid, f.field_id),
+          });
+        }
+        for (const w of subRes.payload.warnings) {
+          if (!extracted.warnings.includes(w)) extracted.warnings.push(w);
+        }
+      }
+    } catch {
+      // Ignore unreachable cross-origin/sandboxed subframes
+    }
+  }
 
   if (tabState) {
     tabState = mergeExtractionIntoTabState(tabState, extracted);
@@ -909,7 +995,45 @@ autofillBtn.addEventListener("click", async () => {
   const needsInput: string[] = [];
 
   for (const m of currentMappings) {
-    if (m.status === "USER_ACTION_REQUIRED") continue;
+    if (m.status === "USER_ACTION_REQUIRED") {
+      if (m.candidate_field === "tailored_resume:file" && currentResume) {
+        try {
+          const dlRes = await new Promise<{
+            ok?: boolean;
+            data?: { bytes: number[]; filename: string; format: string };
+          }>((resolve) => {
+            chrome.runtime.sendMessage(
+              {
+                type: "DOWNLOAD_RESUME",
+                payload: {
+                  tailoredResumeId: currentResume!.id,
+                  version: currentResume!.version,
+                  format: currentResume!.format,
+                },
+              },
+              resolve
+            );
+          });
+          if (dlRes?.ok && dlRes.data?.bytes?.length) {
+            approved.push({
+              field_id: m.field_id,
+              value: "",
+              fileAttachment: {
+                name: dlRes.data.filename,
+                mimeType:
+                  dlRes.data.format === "pdf"
+                    ? "application/pdf"
+                    : "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                bytes: dlRes.data.bytes,
+              },
+            });
+          }
+        } catch {
+          // Fall back to manual upload if file fetch fails
+        }
+      }
+      continue;
+    }
 
     const inputEl = mappingsList.querySelector<HTMLInputElement>(
       `input[data-field-id="${CSS.escape(m.field_id)}"]`
@@ -934,18 +1058,31 @@ autofillBtn.addEventListener("click", async () => {
   }
 
   try {
-    const res = await sendMessageToTabWithRetry<{ payload?: AutofillReport }>(
-      tab.id,
-      {
-        type: "PERFORM_AUTOFILL",
-        payload: { mappings: approved, needsUserInputIds: needsInput },
-      },
-      tab.url
-    );
-    const report = res?.payload;
-    if (!report) return;
+    const byFrame = groupMappingsByFrame(approved);
+    if (byFrame.size === 0) byFrame.set(0, []);
+    const frameReports: Array<{ frameId: number; report: AutofillReport }> = [];
+    lastFilledFrameIds.clear();
+
+    for (const [fid, frameMappings] of byFrame.entries()) {
+      const res = await sendMessageToTabWithRetry<{ payload?: AutofillReport }>(
+        tab.id,
+        {
+          type: "PERFORM_AUTOFILL",
+          payload: { mappings: frameMappings, needsUserInputIds: fid === 0 ? needsInput : [] },
+        },
+        tab.url,
+        fid
+      );
+      if (res?.payload) {
+        frameReports.push({ frameId: fid, report: res.payload });
+        if (res.payload.filled.length > 0) lastFilledFrameIds.add(fid);
+      }
+    }
+    if (frameReports.length === 0) return;
+    const report = mergeAutofillReports(frameReports, needsInput);
     const reportText = `Filled: ${report.filled.length}, Skipped: ${report.skipped.length}, Failed: ${report.failed.length}, Needs input: ${report.needs_user_input.length}. Resume: ${report.resume_attachment}. Submitted: ${report.submission_performed}.`;
     autofillReportEl.textContent = reportText;
+    undoAutofillBtn.style.display = report.filled.length > 0 ? "block" : "none";
     if (tabState) {
       tabState.autofillReportText = reportText;
       await saveTabPanelState(tabState);
@@ -956,5 +1093,34 @@ autofillBtn.addEventListener("click", async () => {
     });
   } catch (err) {
     prepError.textContent = err instanceof Error ? err.message : "Autofill failed";
+  }
+});
+
+undoAutofillBtn.addEventListener("click", async () => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id) return;
+  try {
+    const frameUndoReports: Array<{ frameId: number; report: UndoReport }> = [];
+    const targetFrames = lastFilledFrameIds.size > 0 ? Array.from(lastFilledFrameIds) : [0];
+    for (const fid of targetFrames) {
+      const res = await sendMessageToTabWithRetry<{ payload?: UndoReport }>(
+        tab.id,
+        { type: "UNDO_AUTOFILL" },
+        tab.url,
+        fid
+      );
+      if (res?.payload) frameUndoReports.push({ frameId: fid, report: res.payload });
+    }
+    if (frameUndoReports.length === 0) return;
+    const report = mergeUndoReports(frameUndoReports);
+    const undoText = `Undone: restored ${report.restored.length} field(s).`;
+    autofillReportEl.textContent = undoText;
+    undoAutofillBtn.style.display = "none";
+    if (tabState) {
+      tabState.autofillReportText = undoText;
+      await saveTabPanelState(tabState);
+    }
+  } catch (err) {
+    prepError.textContent = err instanceof Error ? err.message : "Undo failed";
   }
 });

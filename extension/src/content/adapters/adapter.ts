@@ -112,6 +112,18 @@ const greenhouseAdapter: PlatformAdapter = {
       extraction_strategy: "adapter:greenhouse",
     };
   },
+  extractFieldLabel: (el) => {
+    const row = el.closest(".field, .select-shell, .input-wrapper, [class*='field-entry']");
+    if (!row) return null;
+    const lbl = row.querySelector("label, div.label, [class*='label']");
+    if (!lbl || lbl.contains(el)) return null;
+    const text = lbl.textContent
+      ?.replace(/\bj\s*a\s*f\b/gi, "")
+      .replace(/\*/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    return text || null;
+  },
 };
 
 const leverAdapter: PlatformAdapter = {
@@ -143,6 +155,14 @@ const leverAdapter: PlatformAdapter = {
       extraction_source: "platform_adapter",
       extraction_strategy: "adapter:lever",
     };
+  },
+  extractFieldLabel: (el) => {
+    const row = el.closest(".application-question, .application-field");
+    if (!row) return null;
+    const lbl = row.querySelector(".application-label, .text, label");
+    if (!lbl || lbl.contains(el)) return null;
+    const text = lbl.textContent?.replace(/\*/g, "").replace(/\s+/g, " ").trim();
+    return text || null;
   },
 };
 
@@ -338,11 +358,74 @@ const genericAtsAdapter: PlatformAdapter = {
   },
 };
 
+const ashbyAdapter: PlatformAdapter = {
+  name: "ashby",
+  matches: (url, doc) =>
+    /ashbyhq\.com/i.test(url) ||
+    doc.querySelector("[data-ashby-root], .ashby-application-form") !== null,
+  extractJob: (doc) => {
+    const title = queryFirstText(doc, ["h1.ashby-job-posting-heading", "h1"]);
+    const desc = queryFirstBlock(doc, [".ashby-job-posting-brief", "[role='tabpanel']", "main"]);
+    if (!title.text && !desc.text) return null;
+    return {
+      job_title: title.text,
+      job_description: desc.text,
+      extraction_source: "platform_adapter",
+      extraction_strategy: "adapter:ashby",
+    };
+  },
+  extractFieldLabel: (el) => {
+    const row = el.closest(
+      ".ashby-application-form-field-entry, [class*='repeatableEducationEntry'], [class*='repeatableWorkEntry']"
+    );
+    if (!row) return null;
+    const lbl = row.querySelector("label, .ashby-application-form-question-title");
+    if (!lbl || lbl.contains(el)) return null;
+    const text = lbl.textContent?.replace(/\*/g, "").replace(/\s+/g, " ").trim();
+    return text || null;
+  },
+};
+
+const smartRecruitersAdapter: PlatformAdapter = {
+  name: "smartrecruiters",
+  matches: (url, doc) =>
+    /smartrecruiters\.com/i.test(url) ||
+    doc.querySelector("oc-oneclick-form, spl-dropzone, spl-input") !== null,
+  extractJob: (doc) => {
+    const title = queryFirstText(doc, ["h1.job-title", "h1"]);
+    const desc = queryFirstBlock(doc, [".job-sections", "[itemprop='description']", "main"]);
+    if (!title.text && !desc.text) return null;
+    return {
+      job_title: title.text,
+      job_description: desc.text,
+      extraction_source: "platform_adapter",
+      extraction_strategy: "adapter:smartrecruiters",
+    };
+  },
+  extractFieldLabel: (el) => {
+    const attrLabel = el.getAttribute("label");
+    if (attrLabel?.trim()) return attrLabel.replace(/\*/g, "").trim();
+    const rootNode = el.getRootNode();
+    if (rootNode && "host" in rootNode) {
+      const host = (rootNode as ShadowRoot).host as HTMLElement;
+      const hostLabel = host.getAttribute("label");
+      if (hostLabel?.trim()) return hostLabel.replace(/\*/g, "").trim();
+    }
+    const slotLbl = el.closest("spl-input, spl-textarea, spl-autocomplete")?.querySelector(
+      "[slot='label-content'], label"
+    );
+    const text = slotLbl?.textContent?.replace(/\*/g, "").replace(/\s+/g, " ").trim();
+    return text || null;
+  },
+};
+
 const ADAPTERS: PlatformAdapter[] = [
   zohoRecruitAdapter,
   greenhouseAdapter,
   leverAdapter,
   workdayAdapter,
+  ashbyAdapter,
+  smartRecruitersAdapter,
   linkedinAdapter,
   naukriAdapter,
   indeedAdapter,

@@ -49,6 +49,8 @@ export interface DetectedField {
   placeholder: string;
   autocomplete: string;
   section_heading?: string;
+  section_kind?: "experience" | "education";
+  section_index?: number;
   nearby_text?: string;
   required: boolean;
   is_visible?: boolean;

@@ -51,6 +51,77 @@ export function isGeneratedIdentifier(val: string): boolean {
   return false;
 }
 
+export function deepQueryAll<T extends Element = HTMLElement>(
+  root: Document | ShadowRoot | Element,
+  selector: string
+): T[] {
+  const results: T[] = [];
+  const seen = new Set<Element>();
+
+  const walk = (node: Document | ShadowRoot | Element) => {
+    try {
+      const matched = node.querySelectorAll<T>(selector);
+      for (const el of Array.from(matched)) {
+        if (!seen.has(el)) {
+          seen.add(el);
+          results.push(el);
+        }
+      }
+    } catch {
+      // Ignore invalid selectors on specific nodes
+    }
+    const all = node.querySelectorAll("*");
+    for (const el of Array.from(all)) {
+      if (el.shadowRoot) {
+        walk(el.shadowRoot);
+      }
+    }
+  };
+
+  walk(root);
+  return results;
+}
+
+export function deepQueryOne<T extends Element = HTMLElement>(
+  root: Document | ShadowRoot | Element,
+  selector: string
+): T | null {
+  try {
+    const direct = root.querySelector<T>(selector);
+    if (direct) return direct;
+  } catch {
+    return null;
+  }
+  const all = root.querySelectorAll("*");
+  for (const el of Array.from(all)) {
+    if (el.shadowRoot) {
+      const nested = deepQueryOne<T>(el.shadowRoot, selector);
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
+
+export function isPeripheralWidgetOrNav(el: HTMLElement): boolean {
+  if (
+    el.closest(
+      "[role='search'], .search-bar, .navbar-search, #intercom-container, .intercom-lightweight-app, #hubspot-messages-iframe-container, .drift-widget-container, .zopim, [id*='zendesk'], [class*='tawk-'], [class*='crisp-client'], [class*='cookie-banner'], [class*='newsletter']"
+    )
+  ) {
+    return true;
+  }
+  if (
+    el.closest("nav, footer, [role='navigation'], [role='contentinfo'], [role='banner']") &&
+    !el.closest("[role='dialog'], [aria-modal='true']")
+  ) {
+    return true;
+  }
+  if (el instanceof HTMLInputElement && el.type.toLowerCase() === "search" && !el.closest("form")) {
+    return true;
+  }
+  return false;
+}
+
 function isElementVisible(el: HTMLElement): boolean {
   let cur: HTMLElement | null = el;
   const view = el.ownerDocument.defaultView;
@@ -62,7 +133,12 @@ function isElementVisible(el: HTMLElement): boolean {
     if (style && (style.display === "none" || style.visibility === "hidden")) {
       return false;
     }
-    cur = cur.parentElement;
+    if (cur.parentElement) {
+      cur = cur.parentElement;
+    } else {
+      const rootNode = cur.getRootNode();
+      cur = rootNode && "host" in rootNode ? ((rootNode as ShadowRoot).host as HTMLElement) : null;
+    }
   }
   return true;
 }
@@ -81,6 +157,34 @@ function formatControlType(tag: DetectedField["tag"], type: string): string {
   if (type === "radio") return "Radio group";
   if (type === "file") return "File upload";
   return "Text input";
+}
+
+const REPEATED_ENTRY_SELECTOR =
+  ".education, .employment, [class*='repeatableEducationEntry'], [class*='repeatableWorkEntry'], [data-automation-id^='workExperience-'], [data-automation-id^='education-'], oc-experience-edit-form, oc-education-edit-form, .experience-item, .education-item, .work-entry, .education-entry";
+
+function extractRepeatedSectionContext(
+  el: HTMLElement,
+  sectionHeading: string
+): { section_kind?: "experience" | "education"; section_index?: number } {
+  const entry = el.closest<HTMLElement>(REPEATED_ENTRY_SELECTOR);
+  if (!entry) return {};
+
+  const marker = `${entry.className || ""} ${entry.tagName} ${entry.getAttribute("data-automation-id") || ""} ${sectionHeading}`.toLowerCase();
+  const kind: "experience" | "education" | undefined =
+    /education|academic|school|university|degree/.test(marker)
+      ? "education"
+      : /experience|employment|work/.test(marker)
+        ? "experience"
+        : undefined;
+  if (!kind) return {};
+
+  const parent = entry.parentElement;
+  if (!parent) return { section_kind: kind, section_index: 0 };
+  const siblings = Array.from(parent.children).filter((ch) =>
+    ch.matches(REPEATED_ENTRY_SELECTOR)
+  );
+  const idx = siblings.indexOf(entry);
+  return { section_kind: kind, section_index: idx >= 0 ? idx : 0 };
 }
 
 function extractSectionHeading(el: HTMLElement): string {
@@ -301,12 +405,10 @@ export function detectFormFields(doc: Document, pageUrl = ""): DetectedField[] {
   const fallbackCounter = { count: 0 };
   let groupCounter = 0;
 
-  // 1. Detect ARIA radio groups & checkbox lists (Google Forms, React/MUI/Radix)
-  const ariaGroups = Array.from(
-    doc.querySelectorAll<HTMLElement>("[role='radiogroup'], [role='list']")
-  );
+  // 1. Detect ARIA radio groups & checkbox lists (Google Forms, React/MUI/Radix, Shadow DOM)
+  const ariaGroups = deepQueryAll<HTMLElement>(doc, "[role='radiogroup'], [role='list']");
   for (const grp of ariaGroups) {
-    if (!isElementVisible(grp)) continue;
+    if (!isElementVisible(grp) || isPeripheralWidgetOrNav(grp)) continue;
     const role = grp.getAttribute("role");
     const isRadioGrp = role === "radiogroup";
     const itemSelector = isRadioGrp ? "[role='radio']" : "[role='checkbox']";
@@ -377,10 +479,9 @@ export function detectFormFields(doc: Document, pageUrl = ""): DetectedField[] {
       .forEach((otherInp) => seenElements.add(otherInp));
   }
 
-  const controls = Array.from(
-    doc.querySelectorAll<HTMLElement>(
-      "input, textarea, select, [role='combobox']:not(input):not(select), [role='listbox']:not(input):not(select):not([role='combobox']), [contenteditable='true'][role='textbox'], lyte-dropdown, [aria-haspopup='listbox']:not(input):not(select)"
-    )
+  const controls = deepQueryAll<HTMLElement>(
+    doc,
+    "input, textarea, select, [role='combobox']:not(input):not(select), [role='listbox']:not(input):not(select):not([role='combobox']), [contenteditable='true'][role='textbox'], lyte-dropdown, [aria-haspopup='listbox']:not(input):not(select)"
   );
 
   for (const el of controls) {
@@ -389,7 +490,7 @@ export function detectFormFields(doc: Document, pageUrl = ""): DetectedField[] {
 
     const isDisabled = Boolean((el as HTMLInputElement).disabled) || el.getAttribute("aria-disabled") === "true";
     const isVisible = isElementVisible(el);
-    if (isDisabled || !isVisible) continue;
+    if (isDisabled || !isVisible || isPeripheralWidgetOrNav(el)) continue;
 
     const rawTag = el.tagName.toLowerCase();
     const isContentEditable = el.getAttribute("contenteditable") === "true";
@@ -426,6 +527,7 @@ export function detectFormFields(doc: Document, pageUrl = ""): DetectedField[] {
     const placeholder = el.getAttribute("placeholder") || "";
     const autocomplete = el.getAttribute("autocomplete") || "";
     const sectionHeading = extractSectionHeading(el);
+    const repeatedCtx = extractRepeatedSectionContext(el, sectionHeading);
     const nearbyText = extractNearbyContainerLabel(el).text;
 
     const combinedMeta = `${label} ${name} ${id} ${autocomplete}`;
@@ -573,6 +675,8 @@ export function detectFormFields(doc: Document, pageUrl = ""): DetectedField[] {
       placeholder,
       autocomplete,
       section_heading: sectionHeading,
+      section_kind: repeatedCtx.section_kind,
+      section_index: repeatedCtx.section_index,
       nearby_text: nearbyText,
       required:
         (el as HTMLInputElement).required ||
