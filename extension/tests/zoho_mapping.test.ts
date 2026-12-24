@@ -57,4 +57,35 @@ describe("Zoho Recruit form detection, grouped controls, and safe autofill", () 
     expect((document.getElementById("fn") as HTMLInputElement).value).toBe("ExistingUser");
     expect((document.getElementById("ln") as HTMLInputElement).value).toBe("Rivera");
   });
+
+  it("ignores autocomplete=false, -None-, (+91), and currency tokens in Zoho Recruit rows", () => {
+    document.body.innerHTML = `
+      <form>
+        <div class="rec-form-row">
+          <span class="rec-label">First Name *</span>
+          <input id="rec-form_44607000000003149" type="text" autocomplete="false" />
+        </div>
+        <div class="rec-form-row">
+          <span class="rec-label">Salutation</span>
+          <lyte-dropdown>
+            <span class="lyteDummyEvent"><span>-None-</span></span>
+            <lyte-drop-item>Mr.</lyte-drop-item>
+            <lyte-drop-item>Ms.</lyte-drop-item>
+          </lyte-dropdown>
+        </div>
+        <div class="rec-form-row">
+          <span class="rec-label">Current CTC</span>
+          <span>₹</span>
+          <input id="rec-form_44607000000003197" type="text" autocomplete="false" />
+        </div>
+      </form>
+    `;
+
+    const fields = detectFormFields(document, "https://careers.zohorecruit.com/apply");
+    const labels = fields.map((f) => f.label);
+    expect(labels).toEqual(["First Name", "Salutation", "Current CTC"]);
+    expect(labels).not.toContain("false");
+    expect(labels).not.toContain("-None-");
+    expect(labels).not.toContain("₹");
+  });
 });

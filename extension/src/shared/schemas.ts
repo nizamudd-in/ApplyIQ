@@ -39,7 +39,7 @@ export interface ExtractedJobContent {
 
 export interface DetectedField {
   field_id: string;
-  tag: "input" | "textarea" | "select" | "custom_select";
+  tag: "input" | "textarea" | "select" | "custom_select" | "checkbox_group" | "radio_group";
   type: string;
   control_type?: string;
   label: string;

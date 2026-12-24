@@ -65,14 +65,22 @@ const zohoRecruitAdapter: PlatformAdapter = {
   },
   extractFieldLabel: (el) => {
     const row = el.closest(
-      ".rec-form-row, .rec-field-row, .cw-field-row, .lyteField, [class*='field']"
+      ".rec-form-row, .rec-field-row, .cw-field-row, .lyteField, .zc-form-row, crux-text-component, crux-picklist-component, [class*='field-row'], [class*='form-row'], [class*='field']"
     );
     if (!row) return null;
-    const lbl = row.querySelector(
-      "label, .rec-label, .cw-label, .lyteFieldLabel, [class*='label']"
+    const candidates = Array.from(
+      row.querySelectorAll<HTMLElement>(
+        "label, .rec-label, .cw-label, .lyteFieldLabel, crux-label-component, [class*='label']"
+      )
     );
-    const text = lbl?.textContent?.replace(/\*/g, "").trim();
-    return text || null;
+    for (const lbl of candidates) {
+      if (lbl.contains(el) || lbl.closest("lyte-dropdown, lyte-drop-box, button")) continue;
+      const text = lbl.textContent?.replace(/\*/g, "").replace(/\s+/g, " ").trim();
+      if (text && !/^(-?\s*none\s*-?|clear|\(\+\d+\)|[₹$€£¥]+)$/i.test(text)) {
+        return text;
+      }
+    }
+    return null;
   },
 };
 

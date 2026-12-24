@@ -1,6 +1,6 @@
 import { isExtensionMessage } from "../shared/messages";
 import type { PageExtractionResult } from "../shared/schemas";
-import { performAutofill } from "./autofill-engine";
+import { performAutofillAsync } from "./autofill-engine";
 import { detectFormFields } from "./form-detector";
 import { extractJobFromDocument } from "./page-extractor";
 
@@ -157,12 +157,13 @@ if (!w.__jobpilotListenerRegistered && typeof chrome !== "undefined" && chrome.r
     }
 
     if (message.type === "PERFORM_AUTOFILL") {
-      const report = performAutofill(
+      performAutofillAsync(
         document,
         message.payload.mappings,
         message.payload.needsUserInputIds
-      );
-      sendResponse({ type: "AUTOFILL_DONE", payload: report });
+      ).then((report) => {
+        sendResponse({ type: "AUTOFILL_DONE", payload: report });
+      });
       return true;
     }
     return false;

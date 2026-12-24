@@ -107,6 +107,29 @@ def _derive_mapping_status(
     return "MAPPED"
 
 
+def _match_options(proposed: str, options: list[str], multi: bool) -> str:
+    if not proposed or not options:
+        return proposed
+    if multi:
+        cand_tokens = [t.strip().lower() for t in re.split(r"[,;\n]+", proposed) if t.strip()]
+        matched: list[str] = []
+        for opt in options:
+            opt_low = opt.strip().lower()
+            if any(tok == opt_low or tok in opt_low or opt_low in tok for tok in cand_tokens):
+                if opt not in matched:
+                    matched.append(opt)
+        return ", ".join(matched) if matched else proposed
+    prop_low = proposed.strip().lower()
+    for opt in options:
+        if opt.strip().lower() == prop_low:
+            return opt
+    for opt in options:
+        opt_low = opt.strip().lower()
+        if prop_low in opt_low or opt_low in prop_low:
+            return opt
+    return proposed
+
+
 def _with_evidence(field: ApplicationFieldMetadata, item: FieldMappingItem) -> FieldMappingItem:
     item.control_type = field.control_type or field.type or field.tag
     item.placeholder = field.placeholder
@@ -115,6 +138,12 @@ def _with_evidence(field: ApplicationFieldMetadata, item: FieldMappingItem) -> F
     item.section_heading = field.section_heading
     item.nearby_text = field.nearby_text
     item.normalized_key = NORMALIZED_KEY_ALIAS.get(item.semantic_field, item.semantic_field)
+    if field.options and item.proposed_value:
+        is_multi = field.tag == "checkbox_group" or (
+            field.type == "checkbox" and len(field.options) > 1
+        )
+        if is_multi or field.tag in ("select", "custom_select", "radio_group") or field.type == "radio":
+            item.proposed_value = _match_options(item.proposed_value, field.options, multi=is_multi)
     item.confidence_label = _confidence_label(item.confidence)
     if item.mapping_status == "UNMAPPED":
         item.mapping_status = _derive_mapping_status(item.status, item.confidence)
