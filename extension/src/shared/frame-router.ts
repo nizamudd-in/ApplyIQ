@@ -1,5 +1,6 @@
 import type { ApprovedFieldMapping, AutofillReport } from "../content/autofill-engine";
 import type { UndoReport } from "../content/undo-manager";
+import type { DetectedField } from "./schemas";
 
 const FRAME_PREFIX_RE = /^f(\d+)::([\s\S]+)$/;
 
@@ -34,12 +35,16 @@ export function mergeAutofillReports(
   const filled: string[] = [];
   const skipped: string[] = [];
   const failed: string[] = [];
+  const newlyRevealed: DetectedField[] = [];
   let resumeAttachment: AutofillReport["resume_attachment"] = "NOT_PRESENT";
 
   for (const { frameId, report } of frameReports) {
     for (const id of report.filled) filled.push(encodeFrameFieldId(frameId, id));
     for (const id of report.skipped) skipped.push(encodeFrameFieldId(frameId, id));
     for (const id of report.failed) failed.push(encodeFrameFieldId(frameId, id));
+    for (const f of report.newly_revealed_fields ?? []) {
+      newlyRevealed.push({ ...f, field_id: encodeFrameFieldId(frameId, f.field_id) });
+    }
     if (report.resume_attachment === "ATTACHED") {
       resumeAttachment = "ATTACHED";
     } else if (
@@ -57,6 +62,7 @@ export function mergeAutofillReports(
     needs_user_input: needsUserInputIds,
     resume_attachment: resumeAttachment,
     submission_performed: false,
+    ...(newlyRevealed.length > 0 ? { newly_revealed_fields: newlyRevealed } : {}),
   };
 }
 

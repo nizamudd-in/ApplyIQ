@@ -1,6 +1,31 @@
 import { deepQueryAll, deepQueryOne } from "./form-detector";
 
-const PLACEHOLDER_OPTIONS = new Set(["choose", "-none-", "none", "-- select --", "select"]);
+const PLACEHOLDER_OPTIONS = new Set([
+  "choose",
+  "-none-",
+  "none",
+  "-- select --",
+  "select",
+  "select...",
+  "please select",
+]);
+
+export function isPlaceholderOption(text: string, valueAttr?: string | null): boolean {
+  const norm = normalizeChoiceText(text);
+  if (!norm || PLACEHOLDER_OPTIONS.has(norm)) return true;
+  if (valueAttr !== undefined && valueAttr !== null && valueAttr.trim() === "" && /^select/i.test(norm)) {
+    return true;
+  }
+  return false;
+}
+
+export function isDisabledOption(el: Element): boolean {
+  return (
+    el.hasAttribute("disabled") ||
+    el.getAttribute("aria-disabled") === "true" ||
+    (el as HTMLOptionElement).disabled === true
+  );
+}
 
 export function normalizeChoiceText(raw: string | null | undefined): string {
   return (raw || "").replace(/\s+/g, " ").replace(/[\s*:]+$/, "").trim().toLowerCase();
@@ -28,7 +53,6 @@ function escapeRegExp(s: string): string {
 function hasSafeTokenOverlap(a: string, b: string): boolean {
   if (!a || !b) return false;
   if (a === b) return true;
-  // Prevent "male" matching "female" or short tokens matching unrelated words
   if ((a === "male" && b.includes("female")) || (b === "male" && a.includes("female"))) {
     return false;
   }
@@ -46,9 +70,10 @@ export function findMatchingOption<T extends Element>(
 ): T | undefined {
   const targetNorm = normalizeChoiceText(target);
   if (!targetNorm) return undefined;
-  const exact = candidates.find((c) => optionText(c, doc) === targetNorm);
+  const enabled = candidates.filter((c) => !isDisabledOption(c));
+  const exact = enabled.find((c) => optionText(c, doc) === targetNorm);
   if (exact) return exact;
-  return candidates.find((c) => hasSafeTokenOverlap(optionText(c, doc), targetNorm));
+  return enabled.find((c) => hasSafeTokenOverlap(optionText(c, doc), targetNorm));
 }
 
 function clickElementSequence(el: HTMLElement): void {
@@ -72,22 +97,71 @@ function collectScopedOptions(doc: Document, control: HTMLElement): HTMLElement[
     .filter((v): v is string => Boolean(v))
     .flatMap((v) => v.trim().split(/\s+/));
 
+  const filterValid = (list: HTMLElement[]) =>
+    list.filter((o) => {
+      if (isDisabledOption(o)) return false;
+      const txt = optionText(o, doc);
+      return !isPlaceholderOption(txt, o.getAttribute("data-value"));
+    });
+
   for (const cid of controlledIds) {
     const escaped = cid.replace(/["\\]/g, "\\$&");
     const container = deepQueryOne<HTMLElement>(doc, `[id="${escaped}"]`);
     if (container) {
-      const scoped = deepQueryAll<HTMLElement>(container, optSelector).filter((o) => {
-        const txt = optionText(o, doc);
-        return Boolean(txt) && !PLACEHOLDER_OPTIONS.has(txt);
-      });
+      const scoped = filterValid(deepQueryAll<HTMLElement>(container, optSelector));
       if (scoped.length > 0) return scoped;
     }
   }
 
-  return deepQueryAll<HTMLElement>(doc, optSelector).filter((o) => {
-    const txt = optionText(o, doc);
-    return Boolean(txt) && !PLACEHOLDER_OPTIONS.has(txt);
-  });
+  return filterValid(deepQueryAll<HTMLElement>(doc, optSelector));
+}
+
+function verifyComboboxSelection(
+  control: HTMLElement,
+  matchedOption: HTMLElement,
+  expectedValue: string,
+  doc: Document
+): boolean {
+  if (matchedOption.getAttribute("aria-selected") === "true") return true;
+  if (matchedOption.getAttribute("aria-checked") === "true") return true;
+  if (matchedOption.getAttribute("aria-selected") === "false") return false;
+  const expectedNorm = normalizeChoiceText(expectedValue);
+  const optNorm = optionText(matchedOption, doc);
+
+  if (control instanceof HTMLInputElement) {
+    const valNorm = normalizeChoiceText(control.value);
+    if (valNorm && (valNorm === expectedNorm || valNorm === optNorm || hasSafeTokenOverlap(valNorm, optNorm))) {
+      return true;
+    }
+  }
+  const valueText = normalizeChoiceText(
+    control.getAttribute("aria-valuetext") ||
+      control.querySelector("[class*='-singleValue'], .select__single-value")?.textContent ||
+      control.textContent
+  );
+  if (valueText && (valueText === optNorm || hasSafeTokenOverlap(valueText, optNorm))) {
+    return true;
+  }
+  // If the menu closed or option is no longer marked unselected while click was handled, accept
+  if (control.getAttribute("aria-expanded") === "false" && matchedOption.getAttribute("aria-selected") !== "false") {
+    return true;
+  }
+  // For simple static portals without aria-selected updates, trust click if not explicitly rejected
+  return matchedOption.getAttribute("aria-selected") !== "false";
+}
+
+function findScrollableMenuContainer(doc: Document, control: HTMLElement, opts: HTMLElement[]): HTMLElement | null {
+  const first = opts[0];
+  if (first) {
+    const parent = first.closest<HTMLElement>("[role='listbox'], .ReactVirtualized__Grid, [class*='-menu'], ul, [role='menu']");
+    if (parent && parent.scrollHeight > parent.clientHeight) return parent;
+  }
+  const cid = control.getAttribute("aria-controls") || control.getAttribute("aria-owns");
+  if (cid) {
+    const el = deepQueryOne<HTMLElement>(doc, `[id="${cid.split(/\s+/)[0].replace(/["\\]/g, "\\$&")}"]`);
+    if (el && el.scrollHeight > el.clientHeight) return el;
+  }
+  return null;
 }
 
 export async function fillCustomComboboxOrDropdown(
@@ -104,10 +178,7 @@ export async function fillCustomComboboxOrDropdown(
     control.querySelectorAll<HTMLElement>(
       "[role='option'], option, li, lyte-drop-item, [data-value]"
     )
-  ).filter((o) => {
-    const txt = optionText(o, doc);
-    return Boolean(txt) && !PLACEHOLDER_OPTIONS.has(txt);
-  });
+  ).filter((o) => !isDisabledOption(o) && !isPlaceholderOption(optionText(o, doc), o.getAttribute("data-value")));
   if (inlineOpts.length > 0) {
     const inlineMatch = findMatchingOption(inlineOpts, value, doc);
     if (inlineMatch) {
@@ -116,39 +187,93 @@ export async function fillCustomComboboxOrDropdown(
     }
   }
 
-  // 2. Open trigger if needed
-  const trigger =
-    control.querySelector<HTMLElement>("[class*='-indicators'], button[aria-haspopup]") ||
-    control;
-  clickElementSequence(trigger);
-  if (control.getAttribute("aria-expanded") === "false") {
-    control.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })
-    );
-  }
-
-  // 3. If searchable combobox input exists, type the query to filter async/large lists
   const searchInput =
     control instanceof HTMLInputElement
       ? control
       : control.querySelector<HTMLInputElement>("input:not([type='hidden'])");
-  if (searchInput) {
-    searchInput.focus();
-    setNativeValueFn(searchInput, value);
+  const prevSearchValue = searchInput ? searchInput.value : "";
+
+  for (let attemptRound = 0; attemptRound < 2; attemptRound++) {
+    // 2. Open trigger
+    const trigger =
+      control.querySelector<HTMLElement>("[class*='-indicators'], button[aria-haspopup]") ||
+      control;
+    clickElementSequence(trigger);
+    if (control.getAttribute("aria-expanded") === "false") {
+      control.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })
+      );
+    }
+
+    // 3. Type search query if searchable combobox
+    if (searchInput) {
+      searchInput.focus();
+      setNativeValueFn(searchInput, value);
+    }
+
+    // 4. Wait/poll briefly for portal or async options to render
+    let portalOpts: HTMLElement[] = [];
+    for (let poll = 0; poll < 6; poll++) {
+      portalOpts = collectScopedOptions(doc, control);
+      if (portalOpts.length > 0) break;
+      await new Promise((r) => setTimeout(r, 45));
+    }
+
+    let match = findMatchingOption(portalOpts, value, doc);
+    if (!match && portalOpts.length > 0) {
+      const scrollBox = findScrollableMenuContainer(doc, control, portalOpts);
+      if (scrollBox) {
+        for (let scrollRound = 0; scrollRound < 12; scrollRound++) {
+          const prevTop = scrollBox.scrollTop;
+          scrollBox.scrollTop = prevTop + Math.max(scrollBox.clientHeight * 0.75, 160);
+          if (scrollBox.scrollTop === prevTop) break;
+          await new Promise((r) => setTimeout(r, 25));
+          portalOpts = collectScopedOptions(doc, control);
+          match = findMatchingOption(portalOpts, value, doc);
+          if (match) break;
+        }
+      }
+    }
+    if (!match) {
+      // Do not leave unaccepted typed search text in a strict selection combobox
+      if (searchInput && searchInput.value !== prevSearchValue) {
+        setNativeValueFn(searchInput, prevSearchValue);
+      }
+      return "skipped";
+    }
+
+    clickElementSequence(match);
+    await new Promise((r) => setTimeout(r, 25));
+
+    if (verifyComboboxSelection(control, match, value, doc)) {
+      control.dispatchEvent(new Event("blur", { bubbles: true }));
+      return "filled";
+    }
+
+    // Retry fallback: keyboard ArrowDown + Enter on second attempt, or Escape before re-opening
+    if (attemptRound === 1) {
+      const idx = Math.max(0, portalOpts.indexOf(match));
+      const target = searchInput || control;
+      target.focus();
+      for (let step = 0; step <= Math.min(idx, 10); step++) {
+        target.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })
+        );
+      }
+      target.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })
+      );
+      await new Promise((r) => setTimeout(r, 25));
+      if (verifyComboboxSelection(control, match, value, doc)) {
+        control.dispatchEvent(new Event("blur", { bubbles: true }));
+        return "filled";
+      }
+    } else {
+      control.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+      );
+    }
   }
 
-  // 4. Wait/poll briefly for portal or async options to render
-  let portalOpts: HTMLElement[] = [];
-  for (let attempt = 0; attempt < 6; attempt++) {
-    portalOpts = collectScopedOptions(doc, control);
-    if (portalOpts.length > 0) break;
-    await new Promise((r) => setTimeout(r, 45));
-  }
-
-  const match = findMatchingOption(portalOpts, value, doc);
-  if (!match) return "skipped";
-
-  clickElementSequence(match);
-  control.dispatchEvent(new Event("blur", { bubbles: true }));
-  return "filled";
+  return "failed";
 }

@@ -544,10 +544,16 @@ export function detectFormFields(doc: Document, pageUrl = ""): DetectedField[] {
         seenCheckboxGroups.add(name);
         for (const cb of namedBoxes) seenElements.add(cb);
 
-        const container = el.closest("fieldset, [role='group'], .form-group") || el.parentElement;
+        const container =
+          el.closest(
+            ".application-question, .application-field, .ashby-application-form-field-entry, [data-automation-id^='formField'], fieldset, [role='group'], .form-group"
+          ) || el.parentElement;
         const grpLabel =
-          cleanLabelText(container?.querySelector("legend, h2, h3, h4, .label")?.textContent) ||
-          label;
+          cleanLabelText(
+            container?.querySelector(
+              ".application-label, .text, .ashby-application-form-question-title, legend, h2, h3, h4, .label"
+            )?.textContent
+          ) || label;
         const options = namedBoxes
           .map((cb) => resolveFieldLabel(cb, doc, pageUrl).label || cb.value)
           .filter(Boolean);
@@ -591,8 +597,15 @@ export function detectFormFields(doc: Document, pageUrl = ""): DetectedField[] {
         .map((r) => resolveFieldLabel(r, doc, pageUrl).label || r.value)
         .filter(Boolean);
 
+      const radioContainer = el.closest(
+        ".application-question, .application-field, .ashby-application-form-field-entry, [data-automation-id^='formField'], fieldset, [role='radiogroup']"
+      );
       const radioGroupLabel =
-        cleanLabelText(el.closest("fieldset")?.querySelector("legend")?.textContent) ||
+        cleanLabelText(
+          radioContainer?.querySelector(
+            ".application-label, .text, .ashby-application-form-question-title, legend"
+          )?.textContent
+        ) ||
         cleanLabelText(el.closest("[role='radiogroup']")?.getAttribute("aria-label")) ||
         sectionHeading ||
         nearbyText ||
