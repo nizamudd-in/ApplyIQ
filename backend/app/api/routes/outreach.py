@@ -29,10 +29,12 @@ from app.schemas.outreach import (
     OutreachEmailDraftResponse,
     OutreachMessageQueueRequest,
     OutreachMessageResponse,
+    OutreachReplyResponse,
     OutreachThreadResponse,
     ProfessionalEmailResponse,
     SuppressionCreateRequest,
 )
+from app.services.outreach.campaign_and_reply_service import CampaignAndReplyService
 from app.services.outreach.discovery_orchestrator import OutreachDiscoveryOrchestrator
 from app.services.outreach.gmail_service import GmailOutreachService
 from app.services.outreach.outreach_service import OutreachService
@@ -272,6 +274,35 @@ def resume_campaign(
     )
 
 
+@router.get("/campaigns/{campaign_id}/preview")
+def preview_campaign(
+    campaign_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    return CampaignAndReplyService.preview_campaign(db, current_user.id, campaign_id)
+
+
+@router.post("/campaigns/{campaign_id}/schedule-followups")
+def schedule_campaign_followups(
+    campaign_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    tasks = CampaignAndReplyService.schedule_followups_for_campaign(
+        db, current_user.id, campaign_id
+    )
+    return {"scheduled_count": len(tasks)}
+
+
+@router.post("/followups/process")
+async def process_due_followups(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    return await CampaignAndReplyService.process_due_followups(db, current_user.id)
+
+
 @router.post("/followups/{campaign_id}/configure")
 def configure_followups(
     campaign_id: UUID,
@@ -389,6 +420,35 @@ def list_inbox(
         OutreachThreadResponse.model_validate(t)
         for t in OutreachService.list_inbox_threads(db, current_user.id)
     ]
+
+
+@router.post("/inbox/sync")
+async def sync_inbox(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    res = await CampaignAndReplyService.sync_inbox_replies(db, current_user.id)
+    return {
+        "new_replies": [OutreachReplyResponse.model_validate(r) for r in res["new_replies"]]
+    }
+
+
+@router.post("/replies/{reply_id}/classify", response_model=OutreachReplyResponse)
+async def classify_reply(
+    reply_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> OutreachReplyResponse:
+    reply = await CampaignAndReplyService.classify_reply(db, current_user.id, reply_id)
+    return OutreachReplyResponse.model_validate(reply)
+
+
+@router.get("/analytics")
+def get_outreach_analytics(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    return CampaignAndReplyService.get_analytics(db, current_user.id)
 
 
 @router.post("/suppressions", status_code=status.HTTP_201_CREATED)
