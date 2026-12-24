@@ -10,8 +10,11 @@ from app.schemas.outreach import (
     CampaignCreateRequest,
     CompanyCreateRequest,
     CompanyDiscoverRequest,
+    CompanyResearchRequest,
+    CompanyResearchResponse,
     CompanyResponse,
     ContactDiscoverRequest,
+    DraftGenerateRequest,
     DraftUpdateRequest,
     EmailFindRequest,
     EmailVerificationResponse,
@@ -29,6 +32,7 @@ from app.schemas.outreach import (
 )
 from app.services.outreach.discovery_orchestrator import OutreachDiscoveryOrchestrator
 from app.services.outreach.outreach_service import OutreachService
+from app.services.outreach.research_and_draft_service import OutreachAIService
 
 router = APIRouter(prefix="/outreach", tags=["outreach"])
 
@@ -158,6 +162,30 @@ def get_contact(
     return OutreachContactResponse.model_validate(
         OutreachService.get_contact(db, current_user.id, contact_id)
     )
+
+
+@router.post("/research/company", response_model=CompanyResearchResponse)
+async def research_company(
+    payload: CompanyResearchRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CompanyResearchResponse:
+    rec = await OutreachAIService.research_company(db, current_user.id, payload)
+    return CompanyResearchResponse.model_validate(rec)
+
+
+@router.post(
+    "/drafts/generate",
+    response_model=OutreachEmailDraftResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def generate_draft(
+    payload: DraftGenerateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> OutreachEmailDraftResponse:
+    draft = await OutreachAIService.generate_email_draft(db, current_user.id, payload)
+    return OutreachEmailDraftResponse.model_validate(draft)
 
 
 @router.get("/drafts", response_model=list[OutreachEmailDraftResponse])
