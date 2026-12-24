@@ -32,7 +32,7 @@ SEMANTIC_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     ("linkedin_url", re.compile(r"\b(linkedin(\s*url|\s*profile)?)\b", re.I)),
     ("github_url", re.compile(r"\b(github(\s*url|\s*profile)?)\b", re.I)),
-    ("website_url", re.compile(r"\b(portfolio|personal\s*website|website\s*url)\b", re.I)),
+    ("website_url", re.compile(r"\b(portfolio|personal\s*website|website\s*url|web\s*address|url)\b", re.I)),
     (
         "previous_company",
         re.compile(
@@ -41,11 +41,35 @@ SEMANTIC_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         "current_company",
-        re.compile(r"\b(current\s*company|current\s*employer|present\s*company|employer)\b", re.I),
+        re.compile(
+            r"\b(current\s*company|current\s*employer|present\s*company|employer|company\s*name|company)\b",
+            re.I,
+        ),
     ),
     (
         "current_job_title",
-        re.compile(r"\b(current\s*(job\s*)?title|current\s*role|current\s*designation)\b", re.I),
+        re.compile(
+            r"\b(current\s*(job\s*)?title|current\s*role|current\s*designation|job\s*title|role\s*title|position\s*title)\b",
+            re.I,
+        ),
+    ),
+    (
+        "experience_description",
+        re.compile(r"\b(role\s*description|work\s*summary|responsibilities)\b", re.I),
+    ),
+    (
+        "currently_working",
+        re.compile(
+            r"\b(i\s*currently\s*work\s*here|currently\s*work(ing)?\s*here|presently\s*employed)\b",
+            re.I,
+        ),
+    ),
+    ("start_month", re.compile(r"\b(from\s*month|start\s*month)\b", re.I)),
+    ("start_year", re.compile(r"\b(from\s*year|start\s*year)\b", re.I)),
+    ("end_month", re.compile(r"\b(to\s*month|end\s*month)\b", re.I)),
+    (
+        "end_year",
+        re.compile(r"\b(to\s*(?:\(actual\s*or\s*expected\)\s*)?year|end\s*year)\b", re.I),
     ),
     ("university", re.compile(r"\b(university|school|college|institution)\b", re.I)),
     ("degree", re.compile(r"\b(degree|qualification)\b", re.I)),
@@ -136,6 +160,12 @@ UNIQUE_PROFILE_KEYS: frozenset[str] = frozenset(
         "website_url",
         "current_company",
         "current_job_title",
+        "experience_description",
+        "currently_working",
+        "start_month",
+        "start_year",
+        "end_month",
+        "end_year",
         "university",
         "degree",
         "field_of_study",
@@ -358,6 +388,42 @@ def _clean_semantic_text(field: ApplicationFieldMetadata) -> str:
     if field.name and not GENERATED_ID_RE.match(field.name.strip()):
         parts.append(field.name.replace("_", " ").replace("-", " "))
     return " ".join(p for p in parts if p).strip()
+
+
+_MONTH_NAMES: dict[str, str] = {
+    "jan": "01", "january": "01",
+    "feb": "02", "february": "02",
+    "mar": "03", "march": "03",
+    "apr": "04", "april": "04",
+    "may": "05",
+    "jun": "06", "june": "06",
+    "jul": "07", "july": "07",
+    "aug": "08", "august": "08",
+    "sep": "09", "sept": "09", "september": "09",
+    "oct": "10", "october": "10",
+    "nov": "11", "november": "11",
+    "dec": "12", "december": "12",
+}
+
+
+def _parse_month_year(raw: str) -> tuple[str, str]:
+    s = raw.strip()
+    if not s:
+        return "", ""
+    m = re.match(r"^(\d{4})[-/](\d{1,2})(?:[-/]\d{1,2})?$", s)
+    if m:
+        return m.group(2).zfill(2), m.group(1)
+    m = re.match(r"^(\d{1,2})[-/](\d{4})$", s)
+    if m:
+        return m.group(1).zfill(2), m.group(2)
+    m = re.match(r"^([a-zA-Z]+)\s+(\d{4})$", s)
+    if m:
+        mon = _MONTH_NAMES.get(m.group(1).lower(), "")
+        return mon, m.group(2)
+    m = re.search(r"\b(\d{4})\b", s)
+    if m:
+        return "", m.group(1)
+    return "", ""
 
 
 def _split_name(full_name: str) -> tuple[str, str]:
@@ -616,6 +682,7 @@ class FormMappingService:
                 prev_exp=prev_exp,
                 edus=edus,
                 experiences=experiences,
+                section_kind=field.section_kind or "",
                 section_index=field.section_index or 0,
                 skills_list=skills_list,
                 links=links,
@@ -1042,11 +1109,13 @@ class FormMappingService:
         prev_exp: Experience | None = None,
         edus: list[Education] | None = None,
         experiences: list[Experience] | None = None,
+        section_kind: str = "",
         section_index: int = 0,
         skills_list: list[Skill] | None = None,
-        links: dict,
-        has_separate_country_code: bool,
+        links: dict | None = None,
+        has_separate_country_code: bool = False,
     ) -> tuple[str, str, list[str], str] | None:
+        links = links or {}
         target_edu = (
             edus[section_index]
             if edus is not None and 0 <= section_index < len(edus)
@@ -1186,6 +1255,54 @@ class FormMappingService:
                 target_exp.role if target_exp else "",
                 fids,
                 "Mapped to verified job title.",
+            )
+        if semantic == "experience_description":
+            fids = [str(x) for x in (target_exp.source_fact_ids or [])] if target_exp else []
+            return (
+                f"experience[{section_index}].description"
+                if section_index
+                else "experience.description",
+                target_exp.description if target_exp else "",
+                fids,
+                "Mapped to verified role description.",
+            )
+        if semantic == "currently_working":
+            if not target_exp:
+                return None
+            fids = [str(x) for x in (target_exp.source_fact_ids or [])]
+            end_raw = (target_exp.end_date or "").strip().lower()
+            is_cur = "true" if (not end_raw or end_raw in ("present", "current", "now")) else "false"
+            return (
+                f"experience[{section_index}].is_current"
+                if section_index
+                else "experience.is_current",
+                is_cur,
+                fids,
+                "Mapped to current employment status.",
+            )
+        if semantic in ("start_month", "start_year", "end_month", "end_year"):
+            is_edu = section_kind == "education"
+            rec = target_edu if is_edu else target_exp
+            if not rec:
+                return None
+            fids = [str(x) for x in (rec.source_fact_ids or [])]
+            is_start = semantic.startswith("start_")
+            raw_date = (rec.start_date if is_start else rec.end_date) or ""
+            if not is_start and raw_date.strip().lower() in ("present", "current", "now"):
+                return (
+                    f"{'education' if is_edu else 'experience'}[{section_index}].{semantic}",
+                    "",
+                    fids,
+                    "Current entry has no end date.",
+                )
+            month_val, year_val = _parse_month_year(raw_date)
+            val = month_val if semantic.endswith("_month") else year_val
+            prefix = "education" if is_edu else "experience"
+            return (
+                f"{prefix}[{section_index}].{semantic}" if section_index else f"{prefix}.{semantic}",
+                val,
+                fids,
+                f"Mapped to verified {semantic.replace('_', ' ')}.",
             )
         if semantic == "university":
             fids = [str(x) for x in (target_edu.source_fact_ids or [])] if target_edu else []

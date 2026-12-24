@@ -63,6 +63,20 @@ function hasSafeTokenOverlap(a: string, b: string): boolean {
   return shorter.length >= 4 && longer.includes(shorter);
 }
 
+function expandChoiceSynonyms(norm: string): string[] {
+  const out = [norm];
+  if (/\b(b\.?\s*tech|b\.?\s*e\.?|b\.?\s*sc?\.?|b\.?\s*a\.?|bachelor(?:'s)?)\b/i.test(norm)) {
+    out.push("bachelor", "bachelor's");
+  }
+  if (/\b(m\.?\s*tech|m\.?\s*e\.?|m\.?\s*sc?\.?|m\.?\s*a\.?|mba|master(?:'s)?)\b/i.test(norm)) {
+    out.push("master", "master's");
+  }
+  if (/\b(ph\.?\s*d\.?|doctorate|doctoral)\b/i.test(norm)) {
+    out.push("doctorate", "phd");
+  }
+  return out;
+}
+
 export function findMatchingOption<T extends Element>(
   candidates: T[],
   target: string,
@@ -73,7 +87,13 @@ export function findMatchingOption<T extends Element>(
   const enabled = candidates.filter((c) => !isDisabledOption(c));
   const exact = enabled.find((c) => optionText(c, doc) === targetNorm);
   if (exact) return exact;
-  return enabled.find((c) => hasSafeTokenOverlap(optionText(c, doc), targetNorm));
+  const directOverlap = enabled.find((c) => hasSafeTokenOverlap(optionText(c, doc), targetNorm));
+  if (directOverlap) return directOverlap;
+  for (const syn of expandChoiceSynonyms(targetNorm).slice(1)) {
+    const synMatch = enabled.find((c) => hasSafeTokenOverlap(optionText(c, doc), syn));
+    if (synMatch) return synMatch;
+  }
+  return undefined;
 }
 
 function clickElementSequence(el: HTMLElement): void {
@@ -89,7 +109,7 @@ function clickElementSequence(el: HTMLElement): void {
 
 function collectScopedOptions(doc: Document, control: HTMLElement): HTMLElement[] {
   const optSelector =
-    "[role='option'], [role='menuitem'], li[data-value], lyte-drop-item, [class*='-option']";
+    "[role='option'], [role='menuitem'], li[data-value], lyte-drop-item, [class*='-option'], [data-automation-id='promptOption'], [data-automation-id='menuItem']";
   const controlledIds = [
     control.getAttribute("aria-controls"),
     control.getAttribute("aria-owns"),
@@ -193,12 +213,20 @@ export async function fillCustomComboboxOrDropdown(
       : control.querySelector<HTMLInputElement>("input:not([type='hidden'])");
   const prevSearchValue = searchInput ? searchInput.value : "";
 
+  const isWorkdayPrompt =
+    Boolean(searchInput) &&
+    (searchInput!.getAttribute("data-uxi-widget-type") === "selectinput" ||
+      searchInput!.getAttribute("data-automation-id") === "searchBox" ||
+      searchInput!.closest('[data-automation-id="multiSelectContainer"]') !== null);
+
   for (let attemptRound = 0; attemptRound < 2; attemptRound++) {
-    // 2. Open trigger
+    // 2. Open trigger (avoid toggling closed if already expanded)
     const trigger =
       control.querySelector<HTMLElement>("[class*='-indicators'], button[aria-haspopup]") ||
       control;
-    clickElementSequence(trigger);
+    if (control.getAttribute("aria-expanded") !== "true") {
+      clickElementSequence(trigger);
+    }
     if (control.getAttribute("aria-expanded") === "false") {
       control.dispatchEvent(
         new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })
@@ -209,14 +237,33 @@ export async function fillCustomComboboxOrDropdown(
     if (searchInput) {
       searchInput.focus();
       setNativeValueFn(searchInput, value);
+      if (isWorkdayPrompt) {
+        searchInput.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Enter",
+            code: "Enter",
+            keyCode: 13,
+            which: 13,
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+      }
     }
 
     // 4. Wait/poll briefly for portal or async options to render
     let portalOpts: HTMLElement[] = [];
-    for (let poll = 0; poll < 6; poll++) {
+    const maxPolls = isWorkdayPrompt ? 8 : 6;
+    for (let poll = 0; poll < maxPolls; poll++) {
       portalOpts = collectScopedOptions(doc, control);
       if (portalOpts.length > 0) break;
-      await new Promise((r) => setTimeout(r, 45));
+      if (isWorkdayPrompt && poll === 1) {
+        const searchBtn = searchInput
+          ?.closest('[data-automation-id="multiSelectContainer"], [data-automation-id="multiselectInputContainer"]')
+          ?.querySelector<HTMLElement>('[data-automation-id="promptSearchButton"]');
+        if (searchBtn) clickElementSequence(searchBtn);
+      }
+      await new Promise((r) => setTimeout(r, isWorkdayPrompt ? 60 : 45));
     }
 
     let match = findMatchingOption(portalOpts, value, doc);

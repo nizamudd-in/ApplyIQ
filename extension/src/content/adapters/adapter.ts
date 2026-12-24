@@ -204,6 +204,14 @@ const workdayAdapter: PlatformAdapter = {
     };
   },
   extractFieldLabel: (el) => {
+    if (el.getAttribute("data-automation-id") === "file-upload-input-ref") {
+      const uploadWrap = el.closest('[data-automation-id="attachments-FileUpload"]');
+      const selectBtnId =
+        uploadWrap?.querySelector('button[data-automation-id="select-files"]')?.getAttribute("id") ||
+        "";
+      if (/^resumeAttachments/i.test(selectBtnId)) return "Resume/CV";
+      if (/^certification-/i.test(selectBtnId)) return "Certification Attachment";
+    }
     const row = el.closest('[data-automation-id^="formField"], [data-automation-id*="field"]');
     if (!row) return null;
     const lbl = row.querySelector('label, [data-automation-id*="label"], [class*="label"]');

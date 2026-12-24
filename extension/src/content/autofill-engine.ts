@@ -513,7 +513,10 @@ export async function performAutofillAsync(
       control instanceof HTMLInputElement &&
       (control.getAttribute("role") === "combobox" ||
         control.getAttribute("aria-autocomplete") === "list" ||
-        control.getAttribute("aria-autocomplete") === "both");
+        control.getAttribute("aria-autocomplete") === "both" ||
+        control.getAttribute("data-uxi-widget-type") === "selectinput" ||
+        control.getAttribute("data-automation-id") === "searchBox" ||
+        control.closest('[data-automation-id="multiSelectContainer"]') !== null);
 
     if (
       isSearchableComboboxInput ||
