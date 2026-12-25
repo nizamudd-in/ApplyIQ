@@ -80,7 +80,10 @@ async def _fetch_public_company_pages(company: Company) -> tuple[str, list[str]]
         if u and u not in urls:
             urls.append(u)
     if not urls and company.normalized_domain:
-        urls = [f"https://{company.normalized_domain}", f"https://{company.normalized_domain}/careers"]
+        urls = [
+            f"https://{company.normalized_domain}",
+            f"https://{company.normalized_domain}/careers",
+        ]
 
     if not settings.firecrawl_api_key.strip() or not urls:
         fallback = f"Company: {company.name}\nIndustry: {company.industry}\nLocation: {company.location}\nDescription: {company.description}"
@@ -345,9 +348,7 @@ class OutreachAIService:
 
         company = (
             db.scalar(
-                select(Company).where(
-                    Company.id == contact.company_id, Company.user_id == user_id
-                )
+                select(Company).where(Company.id == contact.company_id, Company.user_id == user_id)
             )
             if contact.company_id
             else None

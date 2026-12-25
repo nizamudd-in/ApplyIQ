@@ -1,9 +1,8 @@
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.services.outreach.providers import ContactDiscoveryProvider, DiscoveredContactCandidate
+from fastapi.testclient import TestClient
 
 
 def _register(client: TestClient, email: str) -> str:
@@ -86,7 +85,9 @@ def test_phase3_company_research_caching_and_grounded_email_draft(
         return schema(
             subject="AI Engineer inquiry — PyTorch & distributed systems",
             body="Hi Rohan, I noticed VectorForge is building ForgeDB. I have verified PyTorch experience.",
-            alternatives=[{"label": "Short", "subject": "Quick AI Engineer note", "body": "Hi Rohan..."}],
+            alternatives=[
+                {"label": "Short", "subject": "Quick AI Engineer note", "body": "Hi Rohan..."}
+            ],
             personalization_explanation="Referenced ForgeDB and candidate's PyTorch skill.",
             used_fact_ids=[fact_id, "hallucinated-fact-id-999"],
         )
@@ -118,7 +119,11 @@ def test_phase3_company_research_caching_and_grounded_email_draft(
     draft_res = client.post(
         "/api/v1/outreach/drafts/generate",
         headers=headers,
-        json={"contact_id": contact_id, "purpose": "hiring_manager_outreach", "tone": "professional"},
+        json={
+            "contact_id": contact_id,
+            "purpose": "hiring_manager_outreach",
+            "tone": "professional",
+        },
     )
     assert draft_res.status_code == 201
     draft = draft_res.json()

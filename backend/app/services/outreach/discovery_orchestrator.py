@@ -1,5 +1,4 @@
 from typing import Any
-from urllib.parse import urlparse
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -94,9 +93,7 @@ class OutreachDiscoveryOrchestrator:
                 )
             else:
                 existing = db.scalar(
-                    select(Company).where(
-                        Company.user_id == user_id, Company.name == comp_name
-                    )
+                    select(Company).where(Company.user_id == user_id, Company.name == comp_name)
                 )
             if existing is None:
                 existing = OutreachService.create_or_get_company(
@@ -315,9 +312,7 @@ class OutreachDiscoveryOrchestrator:
         )
 
     @staticmethod
-    async def find_emails(
-        db: Session, user_id: UUID, payload: EmailFindRequest
-    ) -> dict[str, Any]:
+    async def find_emails(db: Session, user_id: UUID, payload: EmailFindRequest) -> dict[str, Any]:
         contact: OutreachContact | None = None
         if payload.contact_id is not None:
             contact = OutreachService.get_contact(db, user_id, payload.contact_id)

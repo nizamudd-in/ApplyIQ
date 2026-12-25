@@ -3,12 +3,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.core.config import get_settings
 from app.models.outreach import FollowupTask, ReplyClassification
-from app.services.outreach.campaign_and_reply_service import CampaignAndReplyService
 from app.services.outreach.providers import ContactDiscoveryProvider, DiscoveredContactCandidate
+from fastapi.testclient import TestClient
 
 
 def _register(client: TestClient, email: str) -> str:
@@ -176,7 +174,10 @@ def test_phase5_campaigns_followups_reply_sync_and_classification(
                                     "mimeType": "text/plain",
                                     "headers": [
                                         {"name": "From", "value": "elena@deepscale.ai"},
-                                        {"name": "Subject", "value": "Re: AI Engineer at DeepScale"},
+                                        {
+                                            "name": "Subject",
+                                            "value": "Re: AI Engineer at DeepScale",
+                                        },
                                     ],
                                     "body": {"data": reply_b64},
                                 },
@@ -197,15 +198,13 @@ def test_phase5_campaigns_followups_reply_sync_and_classification(
         json={"code": "code-1", "include_reply_scope": True},
     )
 
-    msg_id = client.post(
-        f"/api/v1/outreach/drafts/{draft['id']}/queue", headers=headers
-    ).json()["id"]
+    msg_id = client.post(f"/api/v1/outreach/drafts/{draft['id']}/queue", headers=headers).json()[
+        "id"
+    ]
     client.post(f"/api/v1/outreach/messages/{msg_id}/send", headers=headers)
 
     # Schedule follow-ups -> 2 tasks
-    sched = client.post(
-        f"/api/v1/outreach/campaigns/{camp_id}/schedule-followups", headers=headers
-    )
+    sched = client.post(f"/api/v1/outreach/campaigns/{camp_id}/schedule-followups", headers=headers)
     assert sched.status_code == 200
     assert sched.json()["scheduled_count"] == 2
 
@@ -229,9 +228,7 @@ def test_phase5_campaigns_followups_reply_sync_and_classification(
     assert t2.status == "CANCELLED"
 
     # Classify reply -> UNSUBSCRIBE adds SuppressionRecord
-    cls_res = client.post(
-        f"/api/v1/outreach/replies/{reply_id}/classify", headers=headers
-    )
+    cls_res = client.post(f"/api/v1/outreach/replies/{reply_id}/classify", headers=headers)
     assert cls_res.status_code == 200
     assert cls_res.json()["classification"] == "UNSUBSCRIBE"
 

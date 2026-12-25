@@ -428,9 +428,7 @@ async def sync_inbox(
     db: Session = Depends(get_db),
 ) -> dict:
     res = await CampaignAndReplyService.sync_inbox_replies(db, current_user.id)
-    return {
-        "new_replies": [OutreachReplyResponse.model_validate(r) for r in res["new_replies"]]
-    }
+    return {"new_replies": [OutreachReplyResponse.model_validate(r) for r in res["new_replies"]]}
 
 
 @router.post("/replies/{reply_id}/classify", response_model=OutreachReplyResponse)

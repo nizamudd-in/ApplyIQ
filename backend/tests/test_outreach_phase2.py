@@ -1,10 +1,12 @@
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.models.outreach import EmailDiscoveryStatus, EmailOrigin
-from app.schemas.discovery import DiscoveredJobItem, DiscoverySearchResponse, ProviderExecutionReport
+from app.schemas.discovery import (
+    DiscoveredJobItem,
+    DiscoverySearchResponse,
+    ProviderExecutionReport,
+)
 from app.services.outreach.providers import (
     ContactDiscoveryProvider,
     DiscoveredContactCandidate,
@@ -13,6 +15,7 @@ from app.services.outreach.providers import (
     EmailVerificationProvider,
     VerificationCandidateResult,
 )
+from fastapi.testclient import TestClient
 
 
 def _register(client: TestClient, email: str) -> str:

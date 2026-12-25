@@ -129,7 +129,9 @@ class CampaignAndReplyService:
                 .order_by(ProfessionalEmail.confidence_score.desc())
             )
             email_addr = prof.email if prof else ""
-            suppressed = OutreachService.is_suppressed(db, user_id, email_addr) if email_addr else False
+            suppressed = (
+                OutreachService.is_suppressed(db, user_id, email_addr) if email_addr else False
+            )
             has_approved_draft = (
                 db.scalar(
                     select(OutreachEmailDraft.id).where(
@@ -324,7 +326,9 @@ class CampaignAndReplyService:
                 )
                 .order_by(OutreachMessage.sent_at.desc())
             )
-            prior_subject = prior_msg.subject if prior_msg else f"Following up — {contact.company_name}"
+            prior_subject = (
+                prior_msg.subject if prior_msg else f"Following up — {contact.company_name}"
+            )
             gen = await OpenRouterService.complete_structured(
                 db=db,
                 user_id=user_id,
@@ -368,9 +372,7 @@ class CampaignAndReplyService:
                 detail="Gmail read-only scope is required for reply sync. Re-authorize with reply tracking enabled.",
             )
 
-        threads = list(
-            db.scalars(select(OutreachThread).where(OutreachThread.user_id == user_id))
-        )
+        threads = list(db.scalars(select(OutreachThread).where(OutreachThread.user_id == user_id)))
         new_replies: list[OutreachReply] = []
         settings = get_settings()
 
@@ -406,7 +408,10 @@ class CampaignAndReplyService:
                     headers = payload.get("headers") or []
                     from_hdr = _header_value(headers, "From")
                     subj_hdr = _header_value(headers, "Subject") or thr.subject
-                    if integration.google_email and integration.google_email.lower() in from_hdr.lower():
+                    if (
+                        integration.google_email
+                        and integration.google_email.lower() in from_hdr.lower()
+                    ):
                         continue
 
                     body_txt = _extract_plain_text_from_gmail_payload(payload) or str(
@@ -507,41 +512,56 @@ class CampaignAndReplyService:
 
     @staticmethod
     def get_analytics(db: Session, user_id: UUID) -> dict[str, Any]:
-        total_sent = db.scalar(
-            select(func.count())
-            .select_from(OutreachMessage)
-            .where(OutreachMessage.user_id == user_id, OutreachMessage.sent_at.is_not(None))
-        ) or 0
-        total_replies = db.scalar(
-            select(func.count())
-            .select_from(OutreachReply)
-            .where(OutreachReply.user_id == user_id)
-        ) or 0
-        positive_replies = db.scalar(
-            select(func.count())
-            .select_from(OutreachReply)
-            .where(
-                OutreachReply.user_id == user_id,
-                OutreachReply.classification.in_(
-                    [
-                        ReplyClassification.POSITIVE,
-                        ReplyClassification.INTERVIEW_INVITATION,
-                        ReplyClassification.RESUME_REQUEST,
-                        ReplyClassification.REFERRAL,
-                    ]
-                ),
+        total_sent = (
+            db.scalar(
+                select(func.count())
+                .select_from(OutreachMessage)
+                .where(OutreachMessage.user_id == user_id, OutreachMessage.sent_at.is_not(None))
             )
-        ) or 0
-        pending_followups = db.scalar(
-            select(func.count())
-            .select_from(FollowupTask)
-            .where(FollowupTask.user_id == user_id, FollowupTask.status == "PENDING")
-        ) or 0
-        suppressed_count = db.scalar(
-            select(func.count())
-            .select_from(SuppressionRecord)
-            .where(SuppressionRecord.user_id == user_id)
-        ) or 0
+            or 0
+        )
+        total_replies = (
+            db.scalar(
+                select(func.count())
+                .select_from(OutreachReply)
+                .where(OutreachReply.user_id == user_id)
+            )
+            or 0
+        )
+        positive_replies = (
+            db.scalar(
+                select(func.count())
+                .select_from(OutreachReply)
+                .where(
+                    OutreachReply.user_id == user_id,
+                    OutreachReply.classification.in_(
+                        [
+                            ReplyClassification.POSITIVE,
+                            ReplyClassification.INTERVIEW_INVITATION,
+                            ReplyClassification.RESUME_REQUEST,
+                            ReplyClassification.REFERRAL,
+                        ]
+                    ),
+                )
+            )
+            or 0
+        )
+        pending_followups = (
+            db.scalar(
+                select(func.count())
+                .select_from(FollowupTask)
+                .where(FollowupTask.user_id == user_id, FollowupTask.status == "PENDING")
+            )
+            or 0
+        )
+        suppressed_count = (
+            db.scalar(
+                select(func.count())
+                .select_from(SuppressionRecord)
+                .where(SuppressionRecord.user_id == user_id)
+            )
+            or 0
+        )
         reply_rate = round((total_replies / total_sent) * 100, 1) if total_sent else 0.0
         return {
             "total_sent": int(total_sent),

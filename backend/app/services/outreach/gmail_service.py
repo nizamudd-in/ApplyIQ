@@ -2,7 +2,6 @@ import base64
 import hashlib
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
-from typing import Any
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -34,7 +33,9 @@ GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 USERINFO_EMAIL_SCOPE = "https://www.googleapis.com/auth/userinfo.email"
 
 
-def _build_raw_mime(*, sender: str, to_email: str, subject: str, body: str, thread_id: str = "") -> dict[str, str]:
+def _build_raw_mime(
+    *, sender: str, to_email: str, subject: str, body: str, thread_id: str = ""
+) -> dict[str, str]:
     msg = EmailMessage()
     if sender:
         msg["From"] = sender
@@ -467,7 +468,10 @@ class GmailOutreachService:
                 campaign_id=msg.campaign_id,
                 activity_type="EMAIL_SENT",
                 summary=f"Sent email to {msg.recipient_email}: {msg.subject}",
-                metadata_json={"gmail_message_id": gmail_msg_id, "gmail_thread_id": gmail_thread_id},
+                metadata_json={
+                    "gmail_message_id": gmail_msg_id,
+                    "gmail_thread_id": gmail_thread_id,
+                },
             )
         )
         db.commit()

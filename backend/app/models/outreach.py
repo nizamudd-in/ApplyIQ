@@ -161,7 +161,9 @@ class ContactSource(Base):
 class ProfessionalEmail(Base):
     __tablename__ = "professional_emails"
     __table_args__ = (
-        UniqueConstraint("user_id", "contact_id", "email", name="uq_prof_emails_user_contact_email"),
+        UniqueConstraint(
+            "user_id", "contact_id", "email", name="uq_prof_emails_user_contact_email"
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -300,9 +302,7 @@ class OutreachCampaign(Base):
         default=CampaignStatus.DRAFT,
         nullable=False,
     )
-    approval_mode: Mapped[str] = mapped_column(
-        String(32), default="HUMAN_APPROVAL", nullable=False
-    )
+    approval_mode: Mapped[str] = mapped_column(String(32), default="HUMAN_APPROVAL", nullable=False)
     daily_limit: Mapped[int] = mapped_column(Integer, default=20, nullable=False)
     send_window_start: Mapped[str] = mapped_column(String(16), default="09:00", nullable=False)
     send_window_end: Mapped[str] = mapped_column(String(16), default="18:00", nullable=False)
@@ -376,7 +376,9 @@ class OutreachEmailDraft(Base):
     job_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("jobs.id", ondelete="SET NULL"), index=True, nullable=True
     )
-    purpose: Mapped[str] = mapped_column(String(80), default="hiring_manager_outreach", nullable=False)
+    purpose: Mapped[str] = mapped_column(
+        String(80), default="hiring_manager_outreach", nullable=False
+    )
     tone: Mapped[str] = mapped_column(String(40), default="professional", nullable=False)
     subject: Mapped[str] = mapped_column(String(500), default="", nullable=False)
     body: Mapped[str] = mapped_column(Text, default="", nullable=False)
@@ -468,8 +470,12 @@ class OutreachMessage(Base):
     body: Mapped[str] = mapped_column(Text, default="", nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="QUEUED", nullable=False)
     idempotency_key: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
-    gmail_message_id: Mapped[str] = mapped_column(String(255), index=True, default="", nullable=False)
-    gmail_thread_id: Mapped[str] = mapped_column(String(255), index=True, default="", nullable=False)
+    gmail_message_id: Mapped[str] = mapped_column(
+        String(255), index=True, default="", nullable=False
+    )
+    gmail_thread_id: Mapped[str] = mapped_column(
+        String(255), index=True, default="", nullable=False
+    )
     scheduled_for: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -569,9 +575,7 @@ class FollowupTask(Base):
 
 class SuppressionRecord(Base):
     __tablename__ = "suppression_records"
-    __table_args__ = (
-        UniqueConstraint("user_id", "email", name="uq_suppression_user_email"),
-    )
+    __table_args__ = (UniqueConstraint("user_id", "email", name="uq_suppression_user_email"),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(

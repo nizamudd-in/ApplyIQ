@@ -50,42 +50,61 @@ def normalize_domain(raw: str) -> str:
 class OutreachService:
     @staticmethod
     def get_dashboard(db: Session, user_id: UUID) -> OutreachDashboardResponse:
-        companies_count = db.scalar(
-            select(func.count()).select_from(Company).where(Company.user_id == user_id)
-        ) or 0
-        contacts_count = db.scalar(
-            select(func.count())
-            .select_from(OutreachContact)
-            .where(OutreachContact.user_id == user_id)
-        ) or 0
-        verified_emails_count = db.scalar(
-            select(func.count())
-            .select_from(ProfessionalEmail)
-            .where(
-                ProfessionalEmail.user_id == user_id,
-                ProfessionalEmail.status == EmailDiscoveryStatus.VERIFIED,
+        companies_count = (
+            db.scalar(select(func.count()).select_from(Company).where(Company.user_id == user_id))
+            or 0
+        )
+        contacts_count = (
+            db.scalar(
+                select(func.count())
+                .select_from(OutreachContact)
+                .where(OutreachContact.user_id == user_id)
             )
-        ) or 0
-        drafts_count = db.scalar(
-            select(func.count())
-            .select_from(OutreachEmailDraft)
-            .where(OutreachEmailDraft.user_id == user_id)
-        ) or 0
-        campaigns_count = db.scalar(
-            select(func.count())
-            .select_from(OutreachCampaign)
-            .where(OutreachCampaign.user_id == user_id)
-        ) or 0
-        sent_messages_count = db.scalar(
-            select(func.count())
-            .select_from(OutreachMessage)
-            .where(OutreachMessage.user_id == user_id, OutreachMessage.sent_at.is_not(None))
-        ) or 0
-        replies_count = db.scalar(
-            select(func.count())
-            .select_from(OutreachReply)
-            .where(OutreachReply.user_id == user_id)
-        ) or 0
+            or 0
+        )
+        verified_emails_count = (
+            db.scalar(
+                select(func.count())
+                .select_from(ProfessionalEmail)
+                .where(
+                    ProfessionalEmail.user_id == user_id,
+                    ProfessionalEmail.status == EmailDiscoveryStatus.VERIFIED,
+                )
+            )
+            or 0
+        )
+        drafts_count = (
+            db.scalar(
+                select(func.count())
+                .select_from(OutreachEmailDraft)
+                .where(OutreachEmailDraft.user_id == user_id)
+            )
+            or 0
+        )
+        campaigns_count = (
+            db.scalar(
+                select(func.count())
+                .select_from(OutreachCampaign)
+                .where(OutreachCampaign.user_id == user_id)
+            )
+            or 0
+        )
+        sent_messages_count = (
+            db.scalar(
+                select(func.count())
+                .select_from(OutreachMessage)
+                .where(OutreachMessage.user_id == user_id, OutreachMessage.sent_at.is_not(None))
+            )
+            or 0
+        )
+        replies_count = (
+            db.scalar(
+                select(func.count())
+                .select_from(OutreachReply)
+                .where(OutreachReply.user_id == user_id)
+            )
+            or 0
+        )
         gmail = db.scalar(
             select(GmailIntegration).where(
                 GmailIntegration.user_id == user_id, GmailIntegration.is_active.is_(True)
@@ -334,8 +353,7 @@ class OutreachService:
     def get_gmail_status(db: Session, user_id: UUID) -> GmailStatusResponse:
         settings = get_settings()
         oauth_configured = bool(
-            settings.google_oauth_client_id.strip()
-            and settings.google_oauth_client_secret.strip()
+            settings.google_oauth_client_id.strip() and settings.google_oauth_client_secret.strip()
         )
         row = db.scalar(
             select(GmailIntegration).where(

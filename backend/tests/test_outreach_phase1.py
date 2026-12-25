@@ -1,8 +1,7 @@
 import pytest
-from fastapi.testclient import TestClient
-
 from app.services.outreach.crypto import decrypt_secret, encrypt_secret
 from app.services.outreach.providers import get_role_priority_tier
+from fastapi.testclient import TestClient
 
 
 def _register(client: TestClient, email: str) -> str:

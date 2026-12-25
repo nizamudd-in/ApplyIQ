@@ -108,7 +108,7 @@ class ProspeoEmailFinderProvider(EmailFinderProvider):
                 "https://api.prospeo.io/email-finder", json=payload, headers=headers
             )
             res.raise_for_status()
-            resp = (res.json().get("response") or {})
+            resp = res.json().get("response") or {}
         email_val = (resp.get("email") or "").strip().lower()
         if not email_val:
             return []
@@ -218,7 +218,11 @@ class HunterVerifierProvider(EmailVerificationProvider):
             provider=self.name,
             result=mapped,
             confidence_score=min(1.0, float(data.get("score") or 0) / 100.0),
-            metadata={"status": st, "regexp": data.get("regexp"), "smtp_check": data.get("smtp_check")},
+            metadata={
+                "status": st,
+                "regexp": data.get("regexp"),
+                "smtp_check": data.get("smtp_check"),
+            },
         )
 
 

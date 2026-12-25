@@ -1,11 +1,10 @@
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.core.config import get_settings
 from app.models.outreach import GmailIntegration
 from app.services.outreach.providers import ContactDiscoveryProvider, DiscoveredContactCandidate
+from fastapi.testclient import TestClient
 
 
 def _register(client: TestClient, email: str) -> str:
