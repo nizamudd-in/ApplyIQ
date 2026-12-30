@@ -71,9 +71,12 @@ def test_analyze_job_with_mocked_openrouter_and_evidence_matching(
     )
     assert sk_res.status_code == 201
 
-    # Configure fake backend-only OpenRouter key for test
+    # Configure fake backend-only OpenRouter key and allowlisted free model for test
     settings = get_settings()
     monkeypatch.setattr(settings, "openrouter_api_key", "sk-or-test-key")
+    monkeypatch.setattr(settings, "openrouter_analysis_model", "google/gemma-4-31b-it:free")
+    monkeypatch.setattr(settings, "openrouter_default_model", "")
+    monkeypatch.setattr(settings, "openrouter_fallback_model", "")
 
     call_count = 0
 
@@ -162,7 +165,8 @@ def test_ai_settings_update(client: TestClient) -> None:
     token = _register(client, "aisettings@example.com")
     headers = {"Authorization": f"Bearer {token}"}
 
-    put_res = client.put(
+    # Paid model is blocked by ZERO_COST_MODE=true
+    blocked_res = client.put(
         "/api/v1/ai/settings",
         headers=headers,
         json={
@@ -172,11 +176,23 @@ def test_ai_settings_update(client: TestClient) -> None:
             "max_tokens": 3000,
         },
     )
+    assert blocked_res.status_code == 403
+
+    put_res = client.put(
+        "/api/v1/ai/settings",
+        headers=headers,
+        json={
+            "task": "analysis",
+            "model": "meta-llama/llama-3.3-70b-instruct:free",
+            "temperature": 0.2,
+            "max_tokens": 3000,
+        },
+    )
     assert put_res.status_code == 200
-    assert put_res.json()["model"] == "anthropic/claude-3.5-sonnet"
+    assert put_res.json()["model"] == "meta-llama/llama-3.3-70b-instruct:free"
     assert put_res.json()["is_custom"] is True
 
     models_res = client.get("/api/v1/ai/models", headers=headers)
     assert models_res.status_code == 200
     analysis_task = next(t for t in models_res.json()["tasks"] if t["task"] == "analysis")
-    assert analysis_task["model"] == "anthropic/claude-3.5-sonnet"
+    assert analysis_task["model"] == "meta-llama/llama-3.3-70b-instruct:free"

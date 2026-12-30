@@ -1,5 +1,8 @@
 from collections.abc import Callable
+import logging
 from uuid import UUID
+
+logger = logging.getLogger(__name__)
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -324,13 +327,19 @@ class PreparationService:
                 prep.error_code = f"HTTP_{exc.status_code}"
                 prep.error_message = str(exc.detail)
                 db.commit()
-        except Exception:
+        except Exception as exc:
+            logger.exception("Preparation %s failed unexpectedly", preparation_id)
             db.rollback()
             prep = db.scalar(select(Preparation).where(Preparation.id == preparation_id))
             if prep is not None:
                 prep.status = PreparationStatus.FAILED
                 prep.error_code = "INTERNAL_ERROR"
-                prep.error_message = "Preparation failed unexpectedly."
+                detail = str(exc).strip().splitlines()[0][:200] if str(exc).strip() else ""
+                prep.error_message = (
+                    f"Preparation failed unexpectedly ({type(exc).__name__}: {detail})."
+                    if detail
+                    else f"Preparation failed unexpectedly ({type(exc).__name__})."
+                )
                 db.commit()
         finally:
             db.close()

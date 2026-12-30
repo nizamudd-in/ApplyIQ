@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -13,6 +13,7 @@ from app.models.tailored_resume import TailoredResume
 from app.models.user import User
 from app.schemas.application import ApplicationCreate, ApplicationResponse, ApplicationUpdate
 from app.services.job_service import JobService
+from app.services.outreach.auto_outreach_service import AutoOutreachService
 
 router = APIRouter(prefix="/applications", tags=["applications"])
 
@@ -38,6 +39,7 @@ def _to_response(db: Session, app_row: Application) -> ApplicationResponse:
 @router.post("", response_model=ApplicationResponse, status_code=status.HTTP_201_CREATED)
 def create_application(
     payload: ApplicationCreate,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ApplicationResponse:
@@ -66,6 +68,10 @@ def create_application(
     db.add(app_row)
     db.commit()
     db.refresh(app_row)
+    if app_row.status == ApplicationStatus.APPLIED:
+        background_tasks.add_task(
+            AutoOutreachService.run_for_applied_job_bg, current_user.id, app_row.job_id
+        )
     return _to_response(db, app_row)
 
 
@@ -86,6 +92,7 @@ def list_applications(
 def update_application(
     application_id: UUID,
     payload: ApplicationUpdate,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ApplicationResponse:
@@ -97,6 +104,7 @@ def update_application(
     if app_row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application not found.")
 
+    was_applied = app_row.status == ApplicationStatus.APPLIED
     if payload.status is not None:
         app_row.status = payload.status
         if payload.status == ApplicationStatus.APPLIED and app_row.applied_at is None:
@@ -108,6 +116,10 @@ def update_application(
 
     db.commit()
     db.refresh(app_row)
+    if not was_applied and app_row.status == ApplicationStatus.APPLIED:
+        background_tasks.add_task(
+            AutoOutreachService.run_for_applied_job_bg, current_user.id, app_row.job_id
+        )
     return _to_response(db, app_row)
 
 

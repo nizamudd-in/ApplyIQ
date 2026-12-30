@@ -70,6 +70,53 @@ class OpenRouterService:
         return model, 0.1, default_tokens_map.get(task, 1000)
 
     @staticmethod
+    def is_model_allowed_zero_cost(model_id: str) -> bool:
+        """Explicit allowlist check — ending in ':free' alone is NOT sufficient."""
+        settings = get_settings()
+        cleaned = (model_id or "").strip()
+        if not cleaned:
+            return False
+        return cleaned in settings.approved_free_models
+
+    @staticmethod
+    def _reject_zero_cost(
+        db: Session,
+        *,
+        user_id: UUID,
+        task: str,
+        configured_model: str,
+        blocked_model: str,
+        fallback_used: bool = False,
+    ) -> None:
+        OpenRouterService._log_usage(
+            db,
+            user_id=user_id,
+            task=task,
+            configured_model=configured_model,
+            actual_model=blocked_model,
+            http_status=None,
+            provider_error_code="ZERO_COST_BLOCKED",
+            provider_error_message=(
+                f"Blocked non-allowlisted model '{blocked_model}' under ZERO_COST_MODE=true."
+            ),
+            request_id="",
+            prompt_tokens=0,
+            completion_tokens=0,
+            latency_ms=0,
+            retry_count=0,
+            fallback_used=fallback_used,
+            error_category="ZERO_COST_BLOCKED",
+            status_label="ZERO_COST_BLOCKED",
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                f"Model '{blocked_model}' is blocked by ZERO_COST_MODE. "
+                "Only explicitly allowlisted free models are permitted."
+            ),
+        )
+
+    @staticmethod
     def get_models_summary(db: Session, user_id: UUID) -> AIModelsResponse:
         settings = get_settings()
         custom_rows = {
@@ -87,6 +134,9 @@ class OpenRouterService:
                         temperature=row.temperature,
                         max_tokens=row.max_tokens,
                         is_custom=True,
+                        is_zero_cost_allowed=OpenRouterService.is_model_allowed_zero_cost(
+                            row.model
+                        ),
                     )
                 )
             else:
@@ -98,10 +148,13 @@ class OpenRouterService:
                         temperature=temp,
                         max_tokens=max_tok,
                         is_custom=False,
+                        is_zero_cost_allowed=OpenRouterService.is_model_allowed_zero_cost(model),
                     )
                 )
         return AIModelsResponse(
             openrouter_configured=bool(settings.openrouter_api_key.strip()),
+            zero_cost_mode=settings.zero_cost_mode,
+            approved_free_models=sorted(settings.approved_free_models),
             tasks=tasks,
         )
 
@@ -109,6 +162,16 @@ class OpenRouterService:
     def update_task_setting(
         db: Session, user_id: UUID, payload: AISettingUpdateRequest
     ) -> AISettingResponse:
+        settings = get_settings()
+        model_id = payload.model.strip()
+        if settings.zero_cost_mode and not OpenRouterService.is_model_allowed_zero_cost(model_id):
+            OpenRouterService._reject_zero_cost(
+                db,
+                user_id=user_id,
+                task=payload.task,
+                configured_model=model_id,
+                blocked_model=model_id,
+            )
         existing = db.scalar(
             select(AISetting).where(AISetting.user_id == user_id, AISetting.task == payload.task)
         )
@@ -116,13 +179,13 @@ class OpenRouterService:
             existing = AISetting(
                 user_id=user_id,
                 task=payload.task,
-                model=payload.model.strip(),
+                model=model_id,
                 temperature=payload.temperature,
                 max_tokens=payload.max_tokens,
             )
             db.add(existing)
         else:
-            existing.model = payload.model.strip()
+            existing.model = model_id
             existing.temperature = payload.temperature
             existing.max_tokens = payload.max_tokens
         db.commit()
@@ -133,6 +196,7 @@ class OpenRouterService:
             temperature=existing.temperature,
             max_tokens=existing.max_tokens,
             is_custom=True,
+            is_zero_cost_allowed=OpenRouterService.is_model_allowed_zero_cost(existing.model),
         )
 
     @staticmethod
@@ -158,9 +222,28 @@ class OpenRouterService:
             db, user_id, task
         )
         if not configured_model:
+            if settings.zero_cost_mode:
+                OpenRouterService._reject_zero_cost(
+                    db,
+                    user_id=user_id,
+                    task=task,
+                    configured_model="",
+                    blocked_model="",
+                )
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"No model configured for AI task '{task}'.",
+            )
+
+        if settings.zero_cost_mode and not OpenRouterService.is_model_allowed_zero_cost(
+            configured_model
+        ):
+            OpenRouterService._reject_zero_cost(
+                db,
+                user_id=user_id,
+                task=task,
+                configured_model=configured_model,
+                blocked_model=configured_model,
             )
 
         candidate_models = [configured_model]
@@ -168,8 +251,12 @@ class OpenRouterService:
             settings.openrouter_fallback_model.strip(),
             settings.openrouter_default_model.strip(),
         ):
-            if fb and fb not in candidate_models:
-                candidate_models.append(fb)
+            if not fb or fb in candidate_models:
+                continue
+            if settings.zero_cost_mode and not OpenRouterService.is_model_allowed_zero_cost(fb):
+                # Never fall back to a non-allowlisted / paid model
+                continue
+            candidate_models.append(fb)
 
         # OpenAI/Azure reject response_format=json_object unless "json" appears in messages
         effective_system_prompt = system_prompt
@@ -191,6 +278,18 @@ class OpenRouterService:
 
         for model_idx, active_model in enumerate(candidate_models):
             fallback_used = model_idx > 0
+            # Final defense-in-depth gate right before any HTTP call leaves the backend
+            if settings.zero_cost_mode and not OpenRouterService.is_model_allowed_zero_cost(
+                active_model
+            ):
+                OpenRouterService._reject_zero_cost(
+                    db,
+                    user_id=user_id,
+                    task=task,
+                    configured_model=configured_model,
+                    blocked_model=active_model,
+                    fallback_used=fallback_used,
+                )
             body = {
                 "model": active_model,
                 "temperature": temperature,
@@ -219,7 +318,7 @@ class OpenRouterService:
                         or ""
                     )
 
-                    if resp.status_code == 402 and not retried_for_402:
+                    if resp.status_code == 402 and not retried_for_402 and not settings.zero_cost_mode:
                         _, err_msg = OpenRouterService._parse_provider_error(resp)
                         m_afford = re.search(r"can only afford\s+(\d+)", err_msg, re.I)
                         if m_afford:

@@ -115,3 +115,25 @@ class SaveDiscoveredJobRequest(BaseModel):
     description: str = ""
     source_url: str = Field(default="", max_length=1024)
     providers: list[DiscoveryProviderName] = Field(default_factory=list)
+
+
+class PersistedJobHistoryItem(BaseModel):
+    job_id: UUID
+    title: str
+    company: str = ""
+    location: str = ""
+    employment_type: str = ""
+    description: str = ""
+    source_url: str = ""
+    application_url: str = ""
+    extraction_source: str = ""
+    application_id: UUID | None = None
+    lifecycle_status: str = "SEARCHED"
+    searched_at: datetime
+    applied_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class DiscoveryHistoryResponse(BaseModel):
+    total_count: int
+    jobs: list[PersistedJobHistoryItem]

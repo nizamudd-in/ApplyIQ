@@ -35,7 +35,10 @@ export function FindContactsPage() {
         limit: 10,
       });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["outreach-contacts"] }),
+    onSuccess: (res) => {
+      if (res.resolved_domain && !domain) setDomain(res.resolved_domain);
+      qc.invalidateQueries({ queryKey: ["outreach-contacts"] });
+    },
   });
 
   return (
@@ -59,6 +62,11 @@ export function FindContactsPage() {
           </Button>
         </div>
         <Input value={rolesText} onChange={(e) => setRolesText(e.target.value)} placeholder="Target roles (comma-separated)" />
+        {discoverMut.data?.status_message && (
+          <p className="text-xs text-[#B45309] bg-[#FDF0DC] border border-[#EED0A2] rounded-xl px-3 py-2">
+            {discoverMut.data.status_message}
+          </p>
+        )}
         {discoverMut.data?.provider_errors && discoverMut.data.provider_errors.length > 0 && (
           <p className="text-xs text-[#B45309]">
             Partial provider notices: {discoverMut.data.provider_errors.join(" | ")}

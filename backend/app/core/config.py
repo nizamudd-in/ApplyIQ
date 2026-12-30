@@ -5,6 +5,21 @@ from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+DEFAULT_APPROVED_FREE_MODELS: tuple[str, ...] = (
+    "openrouter/free",
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+    "recursive/flint-v1.1:free",
+    "google/gemma-4-31b-it:free",
+    "google/gemma-4-26b-a4b-it:free",
+    "z-ai/glm-5.3:free",
+    "meta-llama/llama-3.3-70b-instruct:free",
+    "qwen/qwen-2.5-72b-instruct:free",
+    "deepseek/deepseek-r1:free",
+    "google/gemini-2.0-flash-exp:free",
+)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=(".env", "../.env"),
@@ -29,13 +44,15 @@ class Settings(BaseSettings):
         default=14, ge=1, alias="JWT_REFRESH_TOKEN_EXPIRE_DAYS"
     )
 
+    zero_cost_mode: bool = Field(default=True, alias="ZERO_COST_MODE")
+    zero_cost_approved_models_raw: str = Field(
+        default="", alias="ZERO_COST_APPROVED_MODELS"
+    )
     openrouter_api_key: str = Field(default="", alias="OPENROUTER_API_KEY")
     openrouter_base_url: str = Field(
         default="https://openrouter.ai/api/v1", alias="OPENROUTER_BASE_URL"
     )
-    openrouter_default_model: str = Field(
-        default="openai/gpt-4o-mini", alias="OPENROUTER_DEFAULT_MODEL"
-    )
+    openrouter_default_model: str = Field(default="", alias="OPENROUTER_DEFAULT_MODEL")
     openrouter_fallback_model: str = Field(default="", alias="OPENROUTER_FALLBACK_MODEL")
     openrouter_extraction_model: str = Field(default="", alias="OPENROUTER_EXTRACTION_MODEL")
     openrouter_analysis_model: str = Field(default="", alias="OPENROUTER_ANALYSIS_MODEL")
@@ -76,6 +93,11 @@ class Settings(BaseSettings):
     outreach_provider_timeout_seconds: float = Field(
         default=15.0, ge=3.0, le=60.0, alias="OUTREACH_PROVIDER_TIMEOUT_SECONDS"
     )
+    auto_outreach_on_apply: bool = Field(default=True, alias="AUTO_OUTREACH_ON_APPLY")
+    auto_outreach_send_enabled: bool = Field(default=False, alias="AUTO_OUTREACH_SEND_ENABLED")
+    auto_outreach_daily_limit: int = Field(
+        default=10, ge=1, le=50, alias="AUTO_OUTREACH_DAILY_LIMIT"
+    )
 
     # Job Discovery (JobSpy + Firecrawl)
     firecrawl_api_key: str = Field(default="", alias="FIRECRAWL_API_KEY")
@@ -100,6 +122,13 @@ class Settings(BaseSettings):
         if env == "production" and "replace_with" in v:
             raise ValueError("JWT_SECRET_KEY must be replaced with a real secret in production")
         return v
+
+    @property
+    def approved_free_models(self) -> frozenset[str]:
+        raw = self.zero_cost_approved_models_raw.strip()
+        if raw:
+            return frozenset(m.strip() for m in raw.split(",") if m.strip())
+        return frozenset(DEFAULT_APPROVED_FREE_MODELS)
 
     @property
     def cors_origins(self) -> list[str]:

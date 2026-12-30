@@ -150,15 +150,28 @@ export interface JobAnalysisItem {
 }
 
 export interface AISettingItem {
-  task: "extraction" | "analysis" | "resume" | "answer" | "mapping";
+  task:
+    | "extraction"
+    | "analysis"
+    | "resume"
+    | "answer"
+    | "mapping"
+    | "contact_research"
+    | "company_research"
+    | "email_personalization"
+    | "reply_classification"
+    | "followup_generation";
   model: string;
   temperature: number;
   max_tokens: number;
   is_custom: boolean;
+  is_zero_cost_allowed?: boolean;
 }
 
 export interface AIModelsResponse {
   openrouter_configured: boolean;
+  zero_cost_mode?: boolean;
+  approved_free_models?: string[];
   tasks: AISettingItem[];
 }
 
@@ -166,9 +179,18 @@ export interface AIUsageLogItem {
   id: string;
   task: string;
   model: string;
+  configured_model?: string;
+  actual_model?: string;
+  http_status?: number | null;
+  provider_error_code?: string;
+  provider_error_message?: string;
   prompt_tokens: number;
   completion_tokens: number;
   latency_ms: number;
+  retry_count?: number;
+  fallback_used?: boolean;
+  error_category?: string;
+  estimated_cost?: number;
   status: string;
   created_at: string;
 }
@@ -636,6 +658,8 @@ export const api = {
     }),
   getLatestDiscoveryResults: () =>
     request<DiscoverySearchResponse>("/discovery/latest"),
+  getDiscoveryHistory: () =>
+    request<DiscoveryHistoryResponse>("/discovery/history"),
   saveDiscoveredJob: (body: {
     title: string;
     company: string;
@@ -661,12 +685,24 @@ export const api = {
       { method: "POST", body: JSON.stringify(body) }
     ),
   outreachFindJobContacts: (jobId: string, body: { domain?: string; roles?: string[]; limit?: number } = {}) =>
-    request<{ contacts: OutreachContact[]; provider_errors: string[] }>(
+    request<{
+      contacts: OutreachContact[];
+      resolved_domain?: string;
+      providers_checked?: string[];
+      provider_errors: string[];
+      status_message?: string;
+    }>(
       `/outreach/jobs/${jobId}/find-contacts`,
       { method: "POST", body: JSON.stringify(body) }
     ),
   outreachDiscoverContacts: (body: { company_id?: string; company_name?: string; domain?: string; roles?: string[]; limit?: number }) =>
-    request<{ contacts: OutreachContact[]; provider_errors: string[] }>(
+    request<{
+      contacts: OutreachContact[];
+      resolved_domain?: string;
+      providers_checked?: string[];
+      provider_errors: string[];
+      status_message?: string;
+    }>(
       "/outreach/contacts/discover",
       { method: "POST", body: JSON.stringify(body) }
     ),
@@ -771,6 +807,19 @@ export const api = {
       body: JSON.stringify(body),
     }),
   outreachAnalytics: () => request<OutreachAnalytics>("/outreach/analytics"),
+  outreachGetAutoSettings: () =>
+    request<{ auto_outreach_on_apply: boolean; auto_send_on_apply: boolean; daily_limit: number }>(
+      "/outreach/auto-settings"
+    ),
+  outreachUpdateAutoSettings: (body: {
+    auto_outreach_on_apply?: boolean;
+    auto_send_on_apply?: boolean;
+    daily_limit?: number;
+  }) =>
+    request<{ auto_outreach_on_apply: boolean; auto_send_on_apply: boolean; daily_limit: number }>(
+      "/outreach/auto-settings",
+      { method: "PUT", body: JSON.stringify(body) }
+    ),
 };
 
 export interface OutreachDashboard {
@@ -1036,4 +1085,26 @@ export interface DiscoverySearchResponse {
   saved_count?: number;
   jobs: DiscoveredJobItem[];
   provider_reports: Record<string, ProviderExecutionReport>;
+}
+
+export interface PersistedJobHistoryItem {
+  job_id: string;
+  title: string;
+  company: string;
+  location: string;
+  employment_type: string;
+  description: string;
+  source_url: string;
+  application_url: string;
+  extraction_source: string;
+  application_id: string | null;
+  lifecycle_status: string;
+  searched_at: string;
+  applied_at: string | null;
+  updated_at: string | null;
+}
+
+export interface DiscoveryHistoryResponse {
+  total_count: number;
+  jobs: PersistedJobHistoryItem[];
 }

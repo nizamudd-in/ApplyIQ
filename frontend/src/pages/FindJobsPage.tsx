@@ -19,11 +19,36 @@ import {
   type DiscoveryProviderName,
   type EmploymentType,
   type ExperienceLevel,
+  type PersistedJobHistoryItem,
   type ProviderExecutionReport,
   type WorkMode,
 } from "@/api/client";
 
 type ProviderFilter = "all" | "jobspy" | "firecrawl";
+type LifecycleTab = "all" | "searched" | "saved" | "applied" | "interview" | "archived";
+
+type EnrichedJobItem = DiscoveredJobItem & {
+  lifecycle_status: string;
+  searched_at?: string;
+  applied_at?: string | null;
+  application_id?: string | null;
+};
+
+function getLifecycleBucket(status: string): LifecycleTab {
+  const s = (status || "SEARCHED").toUpperCase();
+  if (s === "SEARCHED") return "searched";
+  if (s === "SAVED" || s === "PREPARING") return "saved";
+  if (s === "APPLIED" || s === "ASSESSMENT") return "applied";
+  if (s === "INTERVIEW" || s === "OFFER") return "interview";
+  return "archived";
+}
+
+function formatJobDate(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
 
 function normalizeKey(value: string): string {
   return value
@@ -127,8 +152,20 @@ export function FindJobsPage() {
   >({});
 
   const [activeFilter, setActiveFilter] = useState<ProviderFilter>("all");
+  const [lifecycleTab, setLifecycleTab] = useState<LifecycleTab>("all");
+  const [historyJobs, setHistoryJobs] = useState<PersistedJobHistoryItem[]>([]);
   const [savingJobKey, setSavingJobKey] = useState<string | null>(null);
+  const [markingAppliedKey, setMarkingAppliedKey] = useState<string | null>(null);
   const [savedJobIds, setSavedJobIds] = useState<Record<string, string>>({});
+
+  async function refreshHistory() {
+    try {
+      const hist = await api.getDiscoveryHistory?.();
+      if (hist?.jobs) setHistoryJobs(hist.jobs);
+    } catch {
+      // ignore if history unavailable
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -174,6 +211,15 @@ export function FindJobsPage() {
       })
       .catch(() => {
         // ignore if no saved results yet
+      });
+
+    api
+      .getDiscoveryHistory?.()
+      ?.then((hist) => {
+        if (!cancelled && hist?.jobs) setHistoryJobs(hist.jobs);
+      })
+      ?.catch(() => {
+        // ignore if history unavailable
       });
 
     return () => {
@@ -333,6 +379,7 @@ export function FindJobsPage() {
         }
       })
     );
+    await refreshHistory();
   }
 
   const { jobs: unifiedJobs, duplicatesRemoved } = useMemo(
@@ -340,19 +387,133 @@ export function FindJobsPage() {
     [resultsByProvider]
   );
 
+  const allDisplayJobs: EnrichedJobItem[] = useMemo(() => {
+    const byJobId = new Map<string, PersistedJobHistoryItem>();
+    const byUrl = new Map<string, PersistedJobHistoryItem>();
+    for (const h of historyJobs) {
+      byJobId.set(h.job_id, h);
+      if (h.source_url) byUrl.set(h.source_url.toLowerCase(), h);
+    }
+
+    const seenJobIds = new Set<string>();
+    const seenUrls = new Set<string>();
+    const out: EnrichedJobItem[] = [];
+
+    for (const j of unifiedJobs) {
+      const sid = savedJobIds[j.fingerprint] || j.saved_job_id || "";
+      const urlKey = (j.canonical_url || j.source_url || "").toLowerCase();
+      const hist = (sid ? byJobId.get(sid) : undefined) || (urlKey ? byUrl.get(urlKey) : undefined);
+      if (hist) seenJobIds.add(hist.job_id);
+      if (urlKey) seenUrls.add(urlKey);
+      out.push({
+        ...j,
+        saved_job_id: sid || hist?.job_id || j.saved_job_id,
+        lifecycle_status: hist?.lifecycle_status || "SEARCHED",
+        searched_at: hist?.searched_at || j.posted_at || undefined,
+        applied_at: hist?.applied_at ?? null,
+        application_id: hist?.application_id ?? null,
+      });
+    }
+
+    for (const h of historyJobs) {
+      const urlKey = (h.source_url || "").toLowerCase();
+      if (seenJobIds.has(h.job_id) || (urlKey && seenUrls.has(urlKey))) continue;
+      const provs: DiscoveryProviderName[] = [];
+      if (h.extraction_source.includes("jobspy")) provs.push("jobspy");
+      if (h.extraction_source.includes("firecrawl")) provs.push("firecrawl");
+      out.push({
+        fingerprint: `hist-${h.job_id}`,
+        external_job_id: h.job_id,
+        title: h.title,
+        company: h.company,
+        location: h.location,
+        employment_type: h.employment_type,
+        work_mode: "",
+        experience_level: "",
+        description: h.description,
+        source_url: h.source_url,
+        canonical_url: h.source_url,
+        posted_at: "",
+        providers: provs,
+        source_labels: h.extraction_source ? [h.extraction_source] : ["Saved History"],
+        provider_metadata: {},
+        saved_job_id: h.job_id,
+        lifecycle_status: h.lifecycle_status,
+        searched_at: h.searched_at,
+        applied_at: h.applied_at,
+        application_id: h.application_id,
+      });
+    }
+
+    return out;
+  }, [unifiedJobs, historyJobs, savedJobIds]);
+
+  const tabCounts = useMemo(() => {
+    const counts: Record<LifecycleTab, number> = {
+      all: allDisplayJobs.length,
+      searched: 0,
+      saved: 0,
+      applied: 0,
+      interview: 0,
+      archived: 0,
+    };
+    for (const j of allDisplayJobs) {
+      counts[getLifecycleBucket(j.lifecycle_status)] += 1;
+    }
+    return counts;
+  }, [allDisplayJobs]);
+
   const filteredJobs = useMemo(() => {
-    if (activeFilter === "all") return unifiedJobs;
-    return unifiedJobs.filter((j) => j.providers.includes(activeFilter));
-  }, [unifiedJobs, activeFilter]);
+    return allDisplayJobs.filter((j) => {
+      if (lifecycleTab !== "all" && getLifecycleBucket(j.lifecycle_status) !== lifecycleTab) {
+        return false;
+      }
+      if (activeFilter !== "all" && !j.providers.includes(activeFilter)) {
+        return false;
+      }
+      return true;
+    });
+  }, [allDisplayJobs, lifecycleTab, activeFilter]);
 
   const jobspyCount = useMemo(
-    () => unifiedJobs.filter((j) => j.providers.includes("jobspy")).length,
-    [unifiedJobs]
+    () => allDisplayJobs.filter((j) => j.providers.includes("jobspy")).length,
+    [allDisplayJobs]
   );
   const firecrawlCount = useMemo(
-    () => unifiedJobs.filter((j) => j.providers.includes("firecrawl")).length,
-    [unifiedJobs]
+    () => allDisplayJobs.filter((j) => j.providers.includes("firecrawl")).length,
+    [allDisplayJobs]
   );
+
+  async function handleMarkApplied(job: EnrichedJobItem) {
+    setMarkingAppliedKey(job.fingerprint);
+    try {
+      let jobId = savedJobIds[job.fingerprint] || job.saved_job_id || "";
+      if (!jobId) {
+        const saved = await api.saveDiscoveredJob({
+          title: job.title,
+          company: job.company,
+          location: job.location,
+          employment_type: job.employment_type,
+          description: job.description,
+          source_url: job.source_url,
+          providers: job.providers,
+        });
+        jobId = saved.id;
+        setSavedJobIds((prev) => ({ ...prev, [job.fingerprint]: jobId }));
+      }
+      if (job.application_id) {
+        await api.updateApplication(job.application_id, { status: "APPLIED" });
+      } else {
+        await api.createApplication({
+          job_id: jobId,
+          status: "APPLIED",
+        });
+      }
+      await refreshHistory();
+    } finally {
+      setMarkingAppliedKey(null);
+    }
+  }
 
   async function handleSaveJob(job: DiscoveredJobItem, thenNavigate?: "/resume-studio" | "/job-analyzer") {
     setSavingJobKey(job.fingerprint);
@@ -634,13 +795,45 @@ export function FindJobsPage() {
         })}
       </div>
 
-      {/* Filter Tabs & Unified Results */}
+      {/* Segmented Pill Tabs & Source Filter */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex rounded-2xl border border-[#E6DDD3] bg-[#FFFFFF] p-1 gap-1">
+          <div
+            role="tablist"
+            aria-label="Job lifecycle tabs"
+            className="inline-flex flex-wrap rounded-full border border-[#E6DDD3] bg-[#FAF7F2] p-1 gap-1"
+          >
             {(
               [
-                { id: "all", label: `All Jobs (${unifiedJobs.length})` },
+                { id: "all", label: `All (${tabCounts.all})` },
+                { id: "searched", label: `Searched (${tabCounts.searched})` },
+                { id: "saved", label: `Saved (${tabCounts.saved})` },
+                { id: "applied", label: `Applied (${tabCounts.applied})` },
+                { id: "interview", label: `Interview / Offer (${tabCounts.interview})` },
+                { id: "archived", label: `Archived (${tabCounts.archived})` },
+              ] as { id: LifecycleTab; label: string }[]
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                role="tab"
+                aria-selected={lifecycleTab === tab.id}
+                type="button"
+                onClick={() => setLifecycleTab(tab.id)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                  lifecycleTab === tab.id
+                    ? "bg-[#2C1E16] text-[#FBF9F6] shadow-sm"
+                    : "text-[#5C4D44] hover:text-[#2C1E16]"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="inline-flex rounded-full border border-[#E6DDD3] bg-[#FFFFFF] p-1 gap-1">
+            {(
+              [
+                { id: "all", label: `All Jobs (${allDisplayJobs.length})` },
                 { id: "jobspy", label: `JobSpy (${jobspyCount})` },
                 { id: "firecrawl", label: `Firecrawl (${firecrawlCount})` },
               ] as { id: ProviderFilter; label: string }[]
@@ -649,7 +842,7 @@ export function FindJobsPage() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveFilter(tab.id)}
-                className={`px-3 py-1 rounded text-xs font-medium transition-colors ${
+                className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                   activeFilter === tab.id
                     ? "bg-[#F3ECE4] text-[#2C1E16] border border-[#E6DDD3]"
                     : "text-[#5C4D44] hover:text-[#2C1E16]"
@@ -691,6 +884,9 @@ export function FindJobsPage() {
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-[#FAF7F2] text-[#2C1E16] border border-[#E6DDD3]">
+                      {job.lifecycle_status}
+                    </span>
                     {job.providers.map((p) => (
                       <span
                         key={p}
@@ -714,6 +910,16 @@ export function FindJobsPage() {
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <div className="flex flex-wrap gap-2 text-[11px] text-[#5C4D44]">
+                    {job.searched_at && (
+                      <span className="bg-[#FAF7F2] border border-[#E6DDD3] px-2 py-0.5 rounded">
+                        Searched: {formatJobDate(job.searched_at)}
+                      </span>
+                    )}
+                    {job.applied_at && (
+                      <span className="bg-[#F3ECE4] border border-[#E6DDD3] px-2 py-0.5 rounded font-medium text-[#2C1E16]">
+                        Applied: {formatJobDate(job.applied_at)}
+                      </span>
+                    )}
                     {job.source_labels.map((lbl) => (
                       <span key={lbl} className="bg-[#FAF7F2] border border-[#E6DDD3] px-2 py-0.5 rounded">
                         {lbl}
@@ -755,6 +961,14 @@ export function FindJobsPage() {
                       className="inline-flex items-center gap-1 rounded-2xl bg-[#2C1E16] text-[#FBF9F6] hover:bg-[#F3ECE4] hover:text-[#2C1E16] px-2.5 py-1 text-xs font-medium text-white disabled:opacity-50"
                     >
                       <FilePenLine className="h-3.5 w-3.5" /> Tailor PDF
+                    </button>
+                    <button
+                      type="button"
+                      disabled={markingAppliedKey === job.fingerprint || getLifecycleBucket(job.lifecycle_status) === "applied"}
+                      onClick={() => handleMarkApplied(job)}
+                      className="inline-flex items-center gap-1 rounded-2xl border border-[#E6DDD3] bg-[#FAF7F2] px-2.5 py-1 text-xs font-medium text-[#2C1E16] hover:bg-[#F3ECE4] disabled:opacity-50"
+                    >
+                      {getLifecycleBucket(job.lifecycle_status) === "applied" ? "Applied" : "Mark Applied"}
                     </button>
                     <button
                       type="button"

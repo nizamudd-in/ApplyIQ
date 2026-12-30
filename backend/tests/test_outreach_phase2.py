@@ -223,3 +223,75 @@ def test_phase2_company_contact_email_discovery_and_verification(
     c_get = client.get(f"/api/v1/outreach/contacts/{contact_id}", headers=headers)
     assert c_get.status_code == 200
     assert c_get.json()["verification_status"] == "VERIFIED"
+
+
+def test_phase2_firecrawl_domain_resolution_and_grounded_ai_contact_extraction(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = _register(client, "phase2_fc@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    monkeypatch.setenv("FIRECRAWL_API_KEY", "fc-test")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-test")
+    from app.core.config import get_settings
+
+    get_settings.cache_clear()
+
+    async def fake_resolve(name: str) -> str:
+        return "acmeai.io"
+
+    async def fake_snippets(**kwargs: Any) -> list[tuple[str, str]]:
+        return [
+            (
+                "https://acmeai.io/team",
+                "Leadership: Ananya Verma is Head of Talent Acquisition at Acme AI (ananya@acmeai.io).",
+            )
+        ]
+
+    async def fake_ai(*args: Any, **kwargs: Any) -> Any:
+        schema = kwargs["response_schema"]
+        return schema(
+            contacts=[
+                {
+                    "full_name": "Ananya Verma",
+                    "designation": "Head of Talent Acquisition",
+                    "email": "ananya@acmeai.io",
+                    "source_url": "https://acmeai.io/team",
+                },
+                {
+                    "full_name": "Fake Hallucinated Person",
+                    "designation": "CTO",
+                    "email": "fake@acmeai.io",
+                    "source_url": "https://acmeai.io/team",
+                },
+            ]
+        )
+
+    monkeypatch.setattr(
+        "app.services.outreach.discovery_orchestrator._resolve_company_domain_via_firecrawl",
+        fake_resolve,
+    )
+    monkeypatch.setattr(
+        "app.services.outreach.contact_providers.PublicTeamPageContactProvider.fetch_public_snippets",
+        fake_snippets,
+    )
+    monkeypatch.setattr(
+        "app.services.outreach.discovery_orchestrator.get_contact_providers",
+        lambda: [],
+    )
+    monkeypatch.setattr(
+        "app.services.openrouter_service.OpenRouterService.complete_structured",
+        fake_ai,
+    )
+
+    res = client.post(
+        "/api/v1/outreach/contacts/discover",
+        headers=headers,
+        json={"company_name": "Acme AI"},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["resolved_domain"] == "acmeai.io"
+    assert len(data["contacts"]) == 1
+    assert data["contacts"][0]["full_name"] == "Ananya Verma"
+    get_settings.cache_clear()

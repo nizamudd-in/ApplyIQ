@@ -1,10 +1,15 @@
+import json
+import re
 from typing import Any
 from uuid import UUID
 
+import httpx
 from fastapi import HTTPException, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.models.job import Job
 from app.models.outreach import (
     Company,
@@ -25,13 +30,84 @@ from app.schemas.outreach import (
     EmailVerifyRequest,
 )
 from app.services.discovery.discovery_service import DiscoveryService
-from app.services.outreach.contact_providers import get_contact_providers
+from app.services.openrouter_service import OpenRouterService
+from app.services.outreach.contact_providers import (
+    PublicTeamPageContactProvider,
+    get_contact_providers,
+)
 from app.services.outreach.email_providers import (
     get_email_finder_providers,
     get_email_verification_providers,
 )
 from app.services.outreach.outreach_service import OutreachService, normalize_domain
-from app.services.outreach.providers import get_role_priority_tier
+from app.services.outreach.providers import (
+    DiscoveredContactCandidate,
+    get_role_priority_tier,
+)
+
+
+class _ExtractedContactItem(BaseModel):
+    full_name: str
+    designation: str = ""
+    email: str = ""
+    linkedin_url: str = ""
+    source_url: str = ""
+
+
+class _ExtractedContactsResult(BaseModel):
+    contacts: list[_ExtractedContactItem] = Field(default_factory=list)
+
+
+CONTACT_EXTRACT_SYSTEM_PROMPT = """You are a factual contact extractor.
+Extract ONLY real people whose full name AND role/title explicitly appear in the provided public web snippets.
+STRICT RULES:
+1. NEVER invent, guess, or infer a person's name, email, or title.
+2. Only include people who appear to work at the target company in HR, Recruiting, Talent Acquisition, Engineering, Leadership, or Founder roles.
+3. Copy `source_url` from the snippet header where the person appeared."""
+
+
+async def _resolve_company_domain_via_firecrawl(company_name: str) -> str:
+    settings = get_settings()
+    if not settings.firecrawl_api_key.strip() or not company_name.strip():
+        return ""
+    base = settings.firecrawl_base_url.rstrip("/")
+    headers = {
+        "Authorization": f"Bearer {settings.firecrawl_api_key.strip()}",
+        "Content-Type": "application/json",
+    }
+    non_company_hosts = {
+        *JOB_BOARD_DOMAINS,
+        "wikipedia.org",
+        "crunchbase.com",
+        "bloomberg.com",
+        "facebook.com",
+        "twitter.com",
+        "x.com",
+        "instagram.com",
+        "youtube.com",
+        "github.com",
+        "ambitionbox.com",
+        "levels.fyi",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=settings.outreach_provider_timeout_seconds) as client:
+            res = await client.post(
+                f"{base}/search",
+                json={"query": f'"{company_name.strip()}" official website', "limit": 5},
+                headers=headers,
+            )
+            if res.status_code >= 400:
+                return ""
+            for item in res.json().get("data") or []:
+                dom = normalize_domain(str(item.get("url") or ""))
+                if not dom:
+                    continue
+                if any(dom == h or dom.endswith(f".{h}") for h in non_company_hosts):
+                    continue
+                return dom
+    except Exception:
+        return ""
+    return ""
 
 JOB_BOARD_DOMAINS = {
     "linkedin.com",
@@ -48,7 +124,40 @@ JOB_BOARD_DOMAINS = {
     "smartrecruiters.com",
     "naukri.com",
     "wellfound.com",
+    "recruitics.com",
+    "appcast.io",
+    "joveo.com",
+    "talroo.com",
+    "radancy.net",
+    "phenompeople.com",
+    "eightfold.ai",
+    "icims.com",
+    "bamboohr.com",
+    "jobvite.com",
+    "taleo.net",
+    "successfactors.com",
+    "brassring.com",
+    "zohorecruit.com",
+    "zohorecruit.in",
+    "ziprecruiter.com",
+    "monster.com",
+    "dice.com",
+    "careerbuilder.com",
+    "shine.com",
+    "foundit.in",
+    "internshala.com",
+    "unstop.com",
+    "instahyre.com",
+    "cutshort.io",
+    "hirect.in",
+    "angel.co",
 }
+
+_SECRET_QUERY_RE = re.compile(r"((?:api_key|key|access_token|token)=)[^&\s'\"]+", re.I)
+
+
+def _sanitize_error_message(msg: str) -> str:
+    return _SECRET_QUERY_RE.sub(r"\1[REDACTED]", msg or "")
 
 
 def _extract_company_domain_from_url(url: str) -> str:
@@ -131,12 +240,21 @@ class OutreachDiscoveryOrchestrator:
                 )
 
         company_name = (payload.company_name or (company.name if company else "")).strip()
-        domain = normalize_domain(payload.domain or (company.normalized_domain if company else ""))
+        raw_domain = payload.domain or (company.normalized_domain if company else "")
+        domain = _extract_company_domain_from_url(raw_domain)
         if not company_name and not domain:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Provide company_id, company_name, or domain.",
             )
+
+        if not domain and company_name:
+            domain = await _resolve_company_domain_via_firecrawl(company_name)
+            if company is not None and domain:
+                company.normalized_domain = domain
+                if not company.website_url:
+                    company.website_url = f"https://{domain}"
+                db.commit()
 
         if company is None and (company_name or domain):
             company = OutreachService.create_or_get_company(
@@ -152,11 +270,13 @@ class OutreachDiscoveryOrchestrator:
 
         providers = get_contact_providers()
         provider_errors: list[str] = []
+        providers_checked: list[str] = []
         candidates = []
 
         for prov in providers:
             if not prov.is_configured():
                 continue
+            providers_checked.append(prov.name)
             try:
                 found = await prov.discover_contacts(
                     company_name=company_name,
@@ -166,7 +286,60 @@ class OutreachDiscoveryOrchestrator:
                 )
                 candidates.extend(found)
             except Exception as exc:
-                provider_errors.append(f"{prov.name}: {exc}")
+                provider_errors.append(f"{prov.name}: {_sanitize_error_message(str(exc))}")
+
+        settings = get_settings()
+        if (
+            len(candidates) == 0
+            and settings.firecrawl_api_key.strip()
+            and settings.openrouter_api_key.strip()
+        ):
+            try:
+                snippets = await PublicTeamPageContactProvider.fetch_public_snippets(
+                    company_name=company_name, domain=domain, roles=payload.roles or None
+                )
+                if snippets:
+                    combined_text = "\n\n".join(
+                        f"[URL: {u}]\n{txt}" for u, txt in snippets[:6]
+                    )[:10000]
+                    extracted = await OpenRouterService.complete_structured(
+                        db=db,
+                        user_id=user_id,
+                        task="contact_research",
+                        system_prompt=CONTACT_EXTRACT_SYSTEM_PROMPT,
+                        user_prompt=json.dumps(
+                            {
+                                "company_name": company_name,
+                                "domain": domain,
+                                "target_roles": payload.roles,
+                                "public_snippets": combined_text,
+                            }
+                        ),
+                        response_schema=_ExtractedContactsResult,
+                    )
+                    combined_lower = combined_text.lower()
+                    for item in extracted.contacts[: payload.limit]:
+                        name_clean = item.full_name.strip()
+                        if not name_clean or name_clean.lower() not in combined_lower:
+                            continue
+                        em_clean = item.email.strip().lower()
+                        if em_clean and em_clean not in combined_lower:
+                            em_clean = ""
+                        candidates.append(
+                            DiscoveredContactCandidate(
+                                full_name=name_clean,
+                                designation=item.designation.strip(),
+                                company_name=company_name,
+                                linkedin_url=item.linkedin_url.strip(),
+                                email=em_clean,
+                                source_url=item.source_url.strip() or snippets[0][0],
+                                provider="firecrawl+openrouter",
+                                confidence_score=0.65,
+                                is_current_employee=True,
+                            )
+                        )
+            except Exception as exc:
+                provider_errors.append(f"public_ai_extract: {exc}")
 
         saved_contacts: list[OutreachContact] = []
         seen_names: set[str] = set()
@@ -256,9 +429,26 @@ class OutreachDiscoveryOrchestrator:
         for c in saved_contacts:
             db.refresh(c)
 
+        status_message = ""
+        if not saved_contacts:
+            if not providers_checked:
+                status_message = (
+                    "No contact discovery providers are configured. Add HUNTER_API_KEY, APOLLO_API_KEY, "
+                    "SNOV_CLIENT_ID/SECRET, or FIRECRAWL_API_KEY in .env."
+                )
+            else:
+                status_message = (
+                    f"Checked {', '.join(providers_checked)} for {company_name or domain}, "
+                    "but no public hiring contacts were found. Try entering the company's exact domain "
+                    "(e.g. syneoshealth.com) or adding a Hunter/Apollo API key."
+                )
+
         return {
             "contacts": saved_contacts,
+            "resolved_domain": domain,
+            "providers_checked": providers_checked,
             "provider_errors": provider_errors,
+            "status_message": status_message,
         }
 
     @staticmethod
@@ -346,7 +536,7 @@ class OutreachDiscoveryOrchestrator:
                 )
                 candidates.extend(found)
             except Exception as exc:
-                provider_errors.append(f"{prov.name}: {exc}")
+                provider_errors.append(f"{prov.name}: {_sanitize_error_message(str(exc))}")
 
         saved: list[ProfessionalEmail] = []
         seen: set[str] = set()
@@ -413,7 +603,7 @@ class OutreachDiscoveryOrchestrator:
                 result_obj = await prov.verify_email(email=email_norm)
                 break
             except Exception as exc:
-                provider_errors.append(f"{prov.name}: {exc}")
+                provider_errors.append(f"{prov.name}: {_sanitize_error_message(str(exc))}")
 
         if result_obj is None:
             ver = EmailVerification(

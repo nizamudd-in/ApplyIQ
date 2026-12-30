@@ -49,10 +49,13 @@ class AISettingResponse(BaseModel):
     temperature: float
     max_tokens: int
     is_custom: bool
+    is_zero_cost_allowed: bool = False
 
 
 class AIModelsResponse(BaseModel):
     openrouter_configured: bool
+    zero_cost_mode: bool = True
+    approved_free_models: list[str] = Field(default_factory=list)
     tasks: list[AISettingResponse]
 
 

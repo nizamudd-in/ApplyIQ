@@ -9,6 +9,15 @@ export function OutreachDashboardPage() {
   const qc = useQueryClient();
   const dashQ = useQuery({ queryKey: ["outreach-dashboard"], queryFn: api.outreachDashboard });
   const gmailQ = useQuery({ queryKey: ["outreach-gmail"], queryFn: api.outreachGmailStatus });
+  const autoQ = useQuery({
+    queryKey: ["outreach-auto-settings"],
+    queryFn: api.outreachGetAutoSettings,
+  });
+
+  const autoMut = useMutation({
+    mutationFn: api.outreachUpdateAutoSettings,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["outreach-auto-settings"] }),
+  });
 
   const connectMut = useMutation({
     mutationFn: async (includeReplyScope: boolean) => {
@@ -116,6 +125,33 @@ export function OutreachDashboardPage() {
               </Button>
             </>
           )}
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-[#E6DDD3] bg-[#FFFFFF] p-5 space-y-3">
+        <div>
+          <h2 className="text-base font-semibold text-[#2C1E16]">Auto-Outreach on Job Apply</h2>
+          <p className="text-xs text-[#5C4D44]">
+            Automatically finds hiring contacts, verifies their email, and drafts a grounded outreach email in the background whenever you mark a job as Applied.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-6 text-sm text-[#2C1E16]">
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(autoQ.data?.auto_outreach_on_apply)}
+              onChange={(e) => autoMut.mutate({ auto_outreach_on_apply: e.target.checked })}
+            />
+            Auto-find contacts & draft email
+          </label>
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(autoQ.data?.auto_send_on_apply)}
+              onChange={(e) => autoMut.mutate({ auto_send_on_apply: e.target.checked })}
+            />
+            Auto-send verified emails via Gmail (max {autoQ.data?.daily_limit ?? 10}/day)
+          </label>
         </div>
       </div>
     </div>

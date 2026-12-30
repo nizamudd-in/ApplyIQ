@@ -34,6 +34,7 @@ from app.schemas.outreach import (
     ProfessionalEmailResponse,
     SuppressionCreateRequest,
 )
+from app.services.outreach.auto_outreach_service import AutoOutreachService
 from app.services.outreach.campaign_and_reply_service import CampaignAndReplyService
 from app.services.outreach.discovery_orchestrator import OutreachDiscoveryOrchestrator
 from app.services.outreach.gmail_service import GmailOutreachService
@@ -104,7 +105,10 @@ async def find_job_contacts(
     )
     return {
         "contacts": [OutreachContactResponse.model_validate(c) for c in res["contacts"]],
+        "resolved_domain": res.get("resolved_domain", ""),
+        "providers_checked": res.get("providers_checked", []),
         "provider_errors": res["provider_errors"],
+        "status_message": res.get("status_message", ""),
     }
 
 
@@ -117,7 +121,10 @@ async def discover_contacts(
     res = await OutreachDiscoveryOrchestrator.discover_contacts(db, current_user.id, payload)
     return {
         "contacts": [OutreachContactResponse.model_validate(c) for c in res["contacts"]],
+        "resolved_domain": res.get("resolved_domain", ""),
+        "providers_checked": res.get("providers_checked", []),
         "provider_errors": res["provider_errors"],
+        "status_message": res.get("status_message", ""),
     }
 
 
@@ -439,6 +446,29 @@ async def classify_reply(
 ) -> OutreachReplyResponse:
     reply = await CampaignAndReplyService.classify_reply(db, current_user.id, reply_id)
     return OutreachReplyResponse.model_validate(reply)
+
+
+@router.get("/auto-settings")
+def get_auto_settings(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    return AutoOutreachService.get_user_auto_settings(db, current_user.id)
+
+
+@router.put("/auto-settings")
+def update_auto_settings(
+    payload: dict,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    return AutoOutreachService.update_user_auto_settings(
+        db,
+        current_user.id,
+        auto_outreach_on_apply=payload.get("auto_outreach_on_apply"),
+        auto_send_on_apply=payload.get("auto_send_on_apply"),
+        daily_limit=payload.get("daily_limit"),
+    )
 
 
 @router.get("/analytics")

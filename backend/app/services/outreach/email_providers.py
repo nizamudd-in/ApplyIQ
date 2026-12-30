@@ -292,9 +292,72 @@ class NeverBounceVerifierProvider(EmailVerificationProvider):
         )
 
 
+class ApolloEmailFinderProvider(EmailFinderProvider):
+    name = "apollo"
+
+    def is_configured(self) -> bool:
+        return bool(get_settings().apollo_api_key.strip())
+
+    async def find_email(
+        self,
+        *,
+        full_name: str = "",
+        domain: str = "",
+        company_name: str = "",
+    ) -> list[DiscoveredEmailCandidate]:
+        settings = get_settings()
+        if not self.is_configured() or not full_name.strip():
+            return []
+        if not domain and not company_name:
+            return []
+        first, last = _split_first_last(full_name)
+        payload: dict[str, Any] = {
+            "first_name": first,
+            "last_name": last,
+            "reveal_personal_emails": False,
+        }
+        if domain:
+            payload["domain"] = domain
+        if company_name:
+            payload["organization_name"] = company_name
+        headers = {
+            "Content-Type": "application/json",
+            "X-Api-Key": settings.apollo_api_key.strip(),
+        }
+        async with httpx.AsyncClient(timeout=settings.outreach_provider_timeout_seconds) as client:
+            res = await client.post(
+                "https://api.apollo.io/api/v1/people/match",
+                json=payload,
+                headers=headers,
+            )
+            res.raise_for_status()
+            person = res.json().get("person") or {}
+        email_val = (person.get("email") or "").strip().lower()
+        if not email_val or "email_not_unlocked" in email_val:
+            return []
+        es = (person.get("email_status") or "").lower()
+        status = (
+            EmailDiscoveryStatus.VERIFIED
+            if es == "verified"
+            else EmailDiscoveryStatus.DISCOVERED
+        )
+        return [
+            DiscoveredEmailCandidate(
+                email=email_val,
+                origin=EmailOrigin.PROVIDER,
+                status=status,
+                confidence_score=0.9 if status == EmailDiscoveryStatus.VERIFIED else 0.75,
+                provider=self.name,
+                source_url=(person.get("linkedin_url") or "").strip(),
+                raw_metadata={"email_status": es, "title": person.get("title", "")},
+            )
+        ]
+
+
 def get_email_finder_providers() -> list[EmailFinderProvider]:
     return [
         HunterEmailFinderProvider(),
+        ApolloEmailFinderProvider(),
         ProspeoEmailFinderProvider(),
         PublicPageEmailExtractorProvider(),
     ]

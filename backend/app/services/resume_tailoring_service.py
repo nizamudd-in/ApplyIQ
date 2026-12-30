@@ -443,6 +443,115 @@ class ResumeTailoringService:
                 content.summary = ". ".join(summary_parts).strip().rstrip(".") + "."
                 content.summary_fact_ids = dedup_fids
 
+        # Backfill missing core sections from verified profile facts when the AI model omits them.
+        ranked_ctx = _select_relevant_resume_context(context, job_description)
+
+        if not content.experiences and ranked_ctx.get("experiences"):
+            seen_exps: set[tuple[str, str]] = set()
+            for e in ranked_ctx["experiences"]:
+                org = str(e.get("organization") or "").strip()
+                role = str(e.get("role") or "").strip()
+                fids = [str(fid) for fid in (e.get("fact_ids") or []) if fid]
+                desc = str(e.get("description") or "").strip()
+                key = (org.lower(), role.lower())
+                if not fids or not (org or role) or key in seen_exps:
+                    continue
+                seen_exps.add(key)
+                bullets = (
+                    [
+                        GroundedBullet(
+                            text=desc,
+                            source_fact_ids=fids,
+                            edit_reason="Verified profile experience (backfilled)",
+                        )
+                    ]
+                    if desc
+                    else []
+                )
+                content.experiences.append(
+                    GroundedExperience(
+                        organization=org,
+                        role=role,
+                        start_date=str(e.get("start_date") or ""),
+                        end_date=str(e.get("end_date") or ""),
+                        bullets=bullets,
+                    )
+                )
+                if len(content.experiences) >= 3:
+                    break
+
+        if not content.projects and ranked_ctx.get("projects"):
+            seen_projs: set[str] = set()
+            for p in ranked_ctx["projects"]:
+                name = str(p.get("name") or "").strip()
+                fids = [str(fid) for fid in (p.get("fact_ids") or []) if fid]
+                desc = str(p.get("description") or "").strip()
+                if not fids or not name or name.lower() in seen_projs:
+                    continue
+                seen_projs.add(name.lower())
+                bullets = (
+                    [
+                        GroundedBullet(
+                            text=desc,
+                            source_fact_ids=fids,
+                            edit_reason="Verified profile project (backfilled)",
+                        )
+                    ]
+                    if desc
+                    else []
+                )
+                content.projects.append(
+                    GroundedProject(
+                        name=name,
+                        description=desc,
+                        technologies=[str(t) for t in (p.get("technologies") or [])[:8] if t],
+                        bullets=bullets,
+                    )
+                )
+                if len(content.projects) >= 3:
+                    break
+
+        if not content.education and ranked_ctx.get("education"):
+            seen_edu: set[tuple[str, str]] = set()
+            for ed in ranked_ctx["education"]:
+                inst = str(ed.get("institution") or "").strip()
+                deg = str(ed.get("degree") or "").strip()
+                fids = [str(fid) for fid in (ed.get("fact_ids") or []) if fid]
+                key = (inst.lower(), deg.lower())
+                if not fids or not inst or key in seen_edu:
+                    continue
+                seen_edu.add(key)
+                content.education.append(
+                    GroundedEducation(
+                        institution=inst,
+                        degree=deg,
+                        field_of_study=str(ed.get("field_of_study") or ""),
+                        graduation_date=str(ed.get("graduation_date") or ""),
+                        source_fact_ids=fids,
+                    )
+                )
+                if len(content.education) >= 2:
+                    break
+
+        if not content.certifications and ranked_ctx.get("certifications"):
+            seen_certs: set[str] = set()
+            for c in ranked_ctx["certifications"]:
+                name = str(c.get("name") or "").strip()
+                fids = [str(fid) for fid in (c.get("fact_ids") or []) if fid]
+                if not fids or not name or name.lower() in seen_certs:
+                    continue
+                seen_certs.add(name.lower())
+                content.certifications.append(
+                    GroundedCertification(
+                        name=name,
+                        issuer=str(c.get("issuer") or ""),
+                        issue_date=str(c.get("issue_date") or ""),
+                        source_fact_ids=fids,
+                    )
+                )
+                if len(content.certifications) >= 3:
+                    break
+
         return content
 
     @staticmethod

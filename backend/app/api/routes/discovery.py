@@ -5,6 +5,7 @@ from app.api.deps import get_current_user
 from app.core.database import get_db
 from app.models.user import User
 from app.schemas.discovery import (
+    DiscoveryHistoryResponse,
     DiscoverySearchRequest,
     DiscoverySearchResponse,
     JobSearchPreferencePayload,
@@ -60,6 +61,14 @@ def get_latest_discovery_results(
     db: Session = Depends(get_db),
 ) -> DiscoverySearchResponse:
     return DiscoveryService.get_latest_results(db, current_user.id)
+
+
+@router.get("/history", response_model=DiscoveryHistoryResponse)
+def get_discovery_history(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> DiscoveryHistoryResponse:
+    return DiscoveryService.get_job_history(db, current_user.id)
 
 
 @router.post("/save", response_model=JobResponse, status_code=status.HTTP_201_CREATED)

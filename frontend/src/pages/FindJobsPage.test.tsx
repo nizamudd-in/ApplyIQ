@@ -13,6 +13,7 @@ vi.mock("@/api/client", async () => {
       getDiscoveryPreferences: vi.fn(),
       updateDiscoveryPreferences: vi.fn(),
       expandDiscoveryQueries: vi.fn(),
+      getDiscoveryHistory: vi.fn(),
       searchDiscoveryJobs: vi.fn(),
       saveDiscoveredJob: vi.fn(),
     },
@@ -147,5 +148,64 @@ describe("FindJobsPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "JobSpy (1)" }));
     expect(screen.getByText("Acme AI · Hyderabad")).toBeInTheDocument();
+  });
+
+  it("loads persisted searched and applied jobs into segmented pill tabs with dates", async () => {
+    vi.mocked(api.getDiscoveryHistory).mockResolvedValue({
+      total_count: 2,
+      jobs: [
+        {
+          job_id: "job-searched-1",
+          title: "Backend Python Dev",
+          company: "SearchedCo",
+          location: "Remote",
+          employment_type: "full_time",
+          description: "FastAPI",
+          source_url: "https://searched.co/1",
+          application_url: "https://searched.co/1",
+          extraction_source: "jobspy",
+          application_id: null,
+          lifecycle_status: "SEARCHED",
+          searched_at: "2026-12-20T10:00:00Z",
+          applied_at: null,
+          updated_at: "2026-12-20T10:00:00Z",
+        },
+        {
+          job_id: "job-applied-2",
+          title: "LLM Engineer",
+          company: "AppliedCo",
+          location: "Bangalore",
+          employment_type: "full_time",
+          description: "Agents",
+          source_url: "https://applied.co/2",
+          application_url: "https://applied.co/2",
+          extraction_source: "firecrawl",
+          application_id: "app-2",
+          lifecycle_status: "APPLIED",
+          searched_at: "2026-12-19T10:00:00Z",
+          applied_at: "2026-12-21T12:00:00Z",
+          updated_at: "2026-12-21T12:00:00Z",
+        },
+      ],
+    });
+
+    render(
+      <MemoryRouter>
+        <FindJobsPage />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("Backend Python Dev")).toBeInTheDocument();
+    expect(screen.getByText("LLM Engineer")).toBeInTheDocument();
+
+    // Switch to Applied pill tab
+    fireEvent.click(screen.getByRole("tab", { name: "Applied (1)" }));
+    expect(screen.getByText("LLM Engineer")).toBeInTheDocument();
+    expect(screen.queryByText("Backend Python Dev")).not.toBeInTheDocument();
+
+    // Switch to Searched pill tab
+    fireEvent.click(screen.getByRole("tab", { name: "Searched (1)" }));
+    expect(screen.getByText("Backend Python Dev")).toBeInTheDocument();
+    expect(screen.queryByText("LLM Engineer")).not.toBeInTheDocument();
   });
 });

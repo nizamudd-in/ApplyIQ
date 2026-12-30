@@ -24,6 +24,11 @@ vi.mock("@/api/client", () => ({
       scopes: [],
       oauth_configured: true,
     }),
+    outreachGetAutoSettings: vi.fn().mockResolvedValue({
+      auto_outreach_on_apply: true,
+      auto_send_on_apply: false,
+      daily_limit: 10,
+    }),
     outreachListCampaigns: vi.fn().mockResolvedValue([]),
     outreachListContacts: vi.fn().mockResolvedValue([]),
     outreachListDrafts: vi.fn().mockResolvedValue([]),

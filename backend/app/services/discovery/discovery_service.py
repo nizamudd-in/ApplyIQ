@@ -9,16 +9,19 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.models.automation import Application
 from app.models.discovery import JobDiscoveryCache, JobSearchPreference
 from app.models.job import Job
 from app.models.user import utc_now
 from app.schemas.discovery import (
     DiscoveredJobItem,
+    DiscoveryHistoryResponse,
     DiscoveryProviderName,
     DiscoverySearchRequest,
     DiscoverySearchResponse,
     JobSearchPreferencePayload,
     JobSearchPreferenceResponse,
+    PersistedJobHistoryItem,
     ProviderExecutionReport,
     QueryExpansionRequest,
     QueryExpansionResponse,
@@ -347,6 +350,51 @@ class DiscoveryService:
             jobs=merged_jobs,
             provider_reports=reports,
         )
+
+    @staticmethod
+    def get_job_history(db: Session, user_id: UUID) -> DiscoveryHistoryResponse:
+        jobs = list(
+            db.scalars(
+                select(Job)
+                .where(Job.user_id == user_id)
+                .order_by(Job.created_at.desc())
+            )
+        )
+        apps = list(
+            db.scalars(
+                select(Application)
+                .where(Application.user_id == user_id, Application.job_id.is_not(None))
+                .order_by(Application.updated_at.desc())
+            )
+        )
+        app_by_job: dict[UUID, Application] = {}
+        for a in apps:
+            if a.job_id is not None and a.job_id not in app_by_job:
+                app_by_job[a.job_id] = a
+
+        items: list[PersistedJobHistoryItem] = []
+        for j in jobs:
+            app = app_by_job.get(j.id)
+            lifecycle = app.status.value if app is not None else "SEARCHED"
+            items.append(
+                PersistedJobHistoryItem(
+                    job_id=j.id,
+                    title=j.title,
+                    company=j.company,
+                    location=j.location,
+                    employment_type=j.employment_type,
+                    description=j.description,
+                    source_url=j.job_url,
+                    application_url=j.application_url,
+                    extraction_source=j.extraction_source,
+                    application_id=app.id if app is not None else None,
+                    lifecycle_status=lifecycle,
+                    searched_at=j.created_at,
+                    applied_at=app.applied_at if app is not None else None,
+                    updated_at=app.updated_at if app is not None else j.created_at,
+                )
+            )
+        return DiscoveryHistoryResponse(total_count=len(items), jobs=items)
 
     @staticmethod
     def save_discovered_job(db: Session, user_id: UUID, payload: SaveDiscoveredJobRequest) -> Job:

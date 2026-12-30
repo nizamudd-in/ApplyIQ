@@ -393,3 +393,68 @@ def test_empty_results_handled_cleanly(client: TestClient, monkeypatch: pytest.M
     assert res.status_code == 200
     assert res.json()["total_results"] == 0
     assert res.json()["jobs"] == []
+
+
+def test_discovery_history_persists_dates_and_lifecycle_statuses(client: TestClient) -> None:
+    token = _register(client, "history_tabs@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Save two discovered jobs (simulating auto-saved searched jobs)
+    j1 = client.post(
+        "/api/v1/discovery/save",
+        headers=headers,
+        json={
+            "title": "AI Engineer",
+            "company": "Alpha Labs",
+            "location": "Remote",
+            "employment_type": "full_time",
+            "description": "Build LLM apps",
+            "source_url": "https://alphalabs.ai/jobs/1",
+            "providers": ["jobspy"],
+        },
+    )
+    assert j1.status_code == 201
+    j1_id = j1.json()["id"]
+
+    j2 = client.post(
+        "/api/v1/discovery/save",
+        headers=headers,
+        json={
+            "title": "ML Intern",
+            "company": "Beta AI",
+            "location": "Hyderabad",
+            "employment_type": "internship",
+            "description": "Train models",
+            "source_url": "https://beta.ai/jobs/2",
+            "providers": ["firecrawl"],
+        },
+    )
+    assert j2.status_code == 201
+    j2_id = j2.json()["id"]
+
+    # Mark j2 as APPLIED
+    app_res = client.post(
+        "/api/v1/applications",
+        headers=headers,
+        json={
+            "job_id": j2_id,
+            "company": "Beta AI",
+            "role_title": "ML Intern",
+            "job_url": "https://beta.ai/jobs/2",
+            "status": "APPLIED",
+        },
+    )
+    assert app_res.status_code == 201
+
+    hist = client.get("/api/v1/discovery/history", headers=headers)
+    assert hist.status_code == 200
+    data = hist.json()
+    assert data["total_count"] == 2
+    by_id = {item["job_id"]: item for item in data["jobs"]}
+    assert by_id[j1_id]["lifecycle_status"] == "SEARCHED"
+    assert by_id[j1_id]["searched_at"] is not None
+    assert by_id[j1_id]["applied_at"] is None
+
+    assert by_id[j2_id]["lifecycle_status"] == "APPLIED"
+    assert by_id[j2_id]["searched_at"] is not None
+    assert by_id[j2_id]["applied_at"] is not None
